@@ -198,7 +198,7 @@ import app.qingke.timetable.data.json
     }
     remove?.let { c ->
         Confirm("删除「${c.name}」？","将删除每${dayName(c.weekday)}${c.periodText()}的全部 ${c.weeks.size} 次课及对应的单次调整。其他时段仍会保留。",dismiss={remove=null}){
-            b.save(t.dropCourses(setOf(c.id)),"已删除上课时段"){b.details=emptyList()}
+            b.remove("已删除上课时段",{b.details=emptyList()}){it.withTerm(t.dropCourses(setOf(c.id)))}
         }
     }
 }

@@ -16,14 +16,43 @@ class EditCourse(val course:Course,val original:Course?=null):Page
 class EditTerm(val data:Term,val fresh:Boolean=false):Page
 class EditAgenda(val item:Agenda,val fresh:Boolean=false):Page
 class Change(val lesson:Lesson?=null):Page
-enum class Section:Page { CLOUD, FILES, IMPORT, NOTIFY, MANAGE, STYLE, TIMES, TABLES }
+enum class Section:Page { UPDATES, CLOUD, FILES, IMPORT, NOTIFY, MANAGE, STYLE, TIMES, TABLES }
 class Board(application:Application):AndroidViewModel(application) {
+    val updates=app.qingke.timetable.update.Updates(application,viewModelScope)
+    class Undo(val text:String,val before:Book,val after:Book)
+    var undo by mutableStateOf<Undo?>(null)
+        private set
+    fun remove(message:String,after:(Book)->Unit={back()},transform:(Book)->Book){
+        val before=data.value?:return
+        commit(after={result->
+            after(result)
+            if(result!=before){
+                val item=Undo(message,before,result)
+                undo=item
+                viewModelScope.launch { delay(6000);if(undo===item)undo=null }
+            }
+        }){
+            require(it==before){"课表已变化，请重新操作"}
+            transform(it)
+        }
+    }
+    fun restore(item:Undo){
+        if(undo!==item || busy)return
+        commit("已撤销删除",after={
+            details=emptyList()
+            if(item.before.active().id!=item.after.active().id)goWeek(it.active(),it.active().week(today))
+        }){
+            require(it==item.after){"数据已变化，无法撤销"}
+            item.before
+        }
+    }
     private val store=Store.get(application)
     val data=store.state
     val pages=mutableStateListOf<Page>()
     var tab by mutableIntStateOf(1)
     var week by mutableIntStateOf(1)
     var date by mutableStateOf(LocalDate.now())
+    var minute by mutableIntStateOf(java.time.LocalTime.now().toSecondOfDay()/60)
     var today by mutableStateOf(LocalDate.now())
     var busy by mutableStateOf(false)
         private set
@@ -69,7 +98,7 @@ class Board(application:Application):AndroidViewModel(application) {
             }
         }
     }
-    fun open(page:Page) { details=emptyList();chooseWeek=false;pages.add(page) }
+    fun open(page:Page) { undo=null; details=emptyList();chooseWeek=false;pages.add(page) }
     fun back() { if(!busy && pages.isNotEmpty())(pages.removeAt(pages.lastIndex) as? Preview)?.close() }
     fun goWeek(term:Term,w:Int) { week=w.coerceIn(1,term.weekCount);expanded=false;chooseWeek=false }
     fun home(term:Term,w:Int=term.week(today)) {
@@ -84,6 +113,7 @@ class Board(application:Application):AndroidViewModel(application) {
     }
     fun commit(message:String="",after:(Book)->Unit={back()},transform:(Book)->Book) {
         if(busy)return
+        undo=null
         busy=true
         viewModelScope.launch {
             try {

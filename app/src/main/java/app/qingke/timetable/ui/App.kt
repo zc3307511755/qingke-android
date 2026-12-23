@@ -25,7 +25,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.qingke.timetable.BuildConfig
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.delay
+
 
 @Composable fun App(board:Board) {
     val book by board.data.collectAsStateWithLifecycle()
@@ -38,7 +42,18 @@ import kotlinx.coroutines.delay
             isAppearanceLightNavigationBars=!dim
         }
     }
-    LaunchedEffect(Unit){while(true){ board.dayChanged(LocalDate.now()); delay(30000) }}
+
+    val owner=LocalLifecycleOwner.current
+    LaunchedEffect(owner){
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            while(true){
+                val now=java.time.LocalDateTime.now()
+                board.dayChanged(now.toLocalDate())
+                board.minute=now.hour*60+now.minute
+                delay(60000L-System.currentTimeMillis()%60000L)
+            }
+        }
+    }
     QingTheme(dim) {
         Surface(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(),contentAlignment=Alignment.TopCenter) {
@@ -52,6 +67,11 @@ import kotlinx.coroutines.delay
                     }
                 } else {
                     Box(Modifier.widthIn(max=960.dp).fillMaxSize()) { Content(board,state) }
+                    board.undo?.let { item->
+                        Snackbar(Modifier.align(Alignment.BottomCenter).padding(horizontal=12.dp).padding(bottom=if(board.pages.isEmpty())78.dp else 12.dp),
+                            action={ TextButton(onClick={board.restore(item)}){Text("撤销",color=colors.inversePrimary)} }
+                        ){Text(item.text)}
+                    }
                     if(board.busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
                 }
             }
@@ -68,6 +88,7 @@ import kotlinx.coroutines.delay
         when(page) {
             is EditCourse -> CourseEditor(b,t,page)
             is EditTerm -> TermEditor(b,book,page)
+            Section.UPDATES -> UpdateScreen(b)
             Section.CLOUD -> CloudConfig(b)
             Section.FILES -> FilesPage(b,book)
             Section.IMPORT -> ImportMenu(b,book)
@@ -106,6 +127,7 @@ import kotlinx.coroutines.delay
             }
         }
     }
+    if(page==null && b.details.isEmpty() && !b.chooseWeek)UpdateNotice(b)
     if(b.details.isNotEmpty())LessonSheet(b,t)
     if(b.chooseWeek)WeekSheet(b,t,entries)
 }
@@ -127,10 +149,21 @@ import kotlinx.coroutines.delay
     }
 }
 
+@Composable private fun ProfileGroup(content:@Composable ColumnScope.()->Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surface).padding(4.dp),
+        content=content)
+}
+
 @Composable fun Profile(b:Board,book:Book) {
     val t=book.active()
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        Header("我的")
+        Header("我的") {
+            TextButton(onClick={ b.updates.notice=false; b.open(Section.UPDATES) }) {
+                Glyph(Mark.Import,size=17)
+                Spacer(Modifier.width(5.dp))
+                Text(if(b.updates.release!=null)"有新版本" else "检查更新")
+            }
+        }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(colors.primaryContainer)
                 .clickable { b.open(Section.TABLES) }.padding(20.dp)) {
@@ -143,18 +176,18 @@ import kotlinx.coroutines.delay
                 Text("${t.startDate} 开学   ·   ${t.weekCount} 周   ·   ${t.courses.map { it.name }.distinct().size} 门课",
                     color=colors.onPrimaryContainer,fontSize=14.sp)
             }
-            Panel(pad=4) {
+            ProfileGroup {
                 Menu(Mark.Layers,"课表管理","新建、切换和管理学期"){ b.open(Section.TABLES) }
                 Menu(Mark.Calendar,"学期设置","开学日期、周数、每周首日"){ b.open(EditTerm(t)) }
                 Menu(Mark.Clock,"作息时间","每天 ${t.periods.size} 节课"){ b.open(Section.TIMES) }
             }
-            Panel(pad=4) {
+            ProfileGroup {
                 Menu(Mark.Book,"课程管理","分组、编辑与批量删除"){b.open(Section.MANAGE)}
                 Menu(Mark.Swap,"调休与撤销","移动、互换或取消整天课程"){b.open(Change())}
                 Menu(Mark.Adjust,"课表外观","周末列、背景和课程卡片"){b.open(Section.STYLE)}
             }
-            Panel(pad=4) {Menu(Mark.Alarm,"提醒与桌面组件","通知权限、提前时间和组件绑定"){b.open(Section.NOTIFY)}}
-            Panel(pad=4) {
+            ProfileGroup {Menu(Mark.Alarm,"提醒与桌面组件","通知权限、提前时间和组件绑定"){b.open(Section.NOTIFY)}}
+            ProfileGroup {
                 Menu(Mark.Import,"导入课程"){b.open(Section.IMPORT)}
                 Menu(Mark.Cloud,"云端 AI 设置","可选 · 使用自己的服务和密钥"){b.open(Section.CLOUD)}
                 Menu(Mark.Share,"分享与备份","个人备份、分享文件、ICS 日历"){b.open(Section.FILES)}

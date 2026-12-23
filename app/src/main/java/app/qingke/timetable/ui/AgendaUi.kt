@@ -71,7 +71,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.fill).clickable { b.details=listOf(row) }.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
                         Text(timeText(time),color=palette.text,fontWeight=FontWeight.Bold)
                         Column(Modifier.weight(1f).padding(start=16.dp)){
-                            Text(c.name+(if(row.moved)" · 调课" else ""),color=palette.text,fontSize=17.sp,fontWeight=FontWeight.Bold)
+                            Text(c.name+(if(row.ongoing(t,b.today,b.minute))" · 上课中" else "")+(if(row.moved)" · 调课" else ""),color=palette.text,fontSize=17.sp,fontWeight=FontWeight.Bold)
                             Text("至 ${timeText(c.end(t))}  ${c.room}  ${c.teacher}",color=palette.text,fontSize=13.sp)
                         }
                         Glyph(Mark.Right,tint=palette.text,size=18)
@@ -124,7 +124,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         if(!page.fresh)TextButton(onClick={delete=true}){Text("删除日程",color=colors.error)}
     }
     if(delete)Confirm("删除日程？","将移除「${a.title}」及其全部重复日期。",dismiss={delete=false}){
-        b.commit("已删除日程"){it.copy(agenda=it.agenda.filterNot{event->event.id==a.id})}
+        b.remove("已删除日程"){it.copy(agenda=it.agenda.filterNot{event->event.id==a.id})}
     }
 }
 @Composable fun Notifications(b:Board,book:Book){

@@ -37,7 +37,9 @@ data class Style(
     val sat: Int = 0, // 0 自动 1 显示 2 隐藏
     val sun: Int = 0,
     val wallpaper: String = "",
-    val opacity: Int = 95
+    val opacity: Int = 95,
+    val nowLine: Boolean = true,
+    val dimPast: Boolean = true
 )
 
 data class Course(

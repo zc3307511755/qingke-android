@@ -7,7 +7,7 @@ apply plugin: 'com.google.devtools.ksp'
 if (project.hasProperty('qingkeBuildRoot')) {
     layout.buildDirectory.set(file(project.property('qingkeBuildRoot') + '/app'))
 }
-def stage = providers.gradleProperty('stage').getOrElse('10').toInteger()
+def stage = providers.gradleProperty('stage').getOrElse('11').toInteger()
 
 def signingFile = rootProject.file('.signing/release.properties')
 def releaseKeys = new Properties()
@@ -21,7 +21,7 @@ android {
         minSdk 26
         targetSdk 36
         versionCode stage
-        versionName stage == 10 ? '1.0.0' : "0.${stage}.0"
+        versionName stage == 11 ? '1.1.0' : stage == 10 ? '1.0.0' : "0.${stage}.0"
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     signingConfigs {

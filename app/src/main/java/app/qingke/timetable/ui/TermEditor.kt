@@ -48,7 +48,7 @@ import java.time.LocalDate
     }
     confirm?.let { t ->
         Confirm("删除「${t.name}」？","将同时删除这张课表中的 ${t.courses.size} 个上课时段和调课记录。其他课表和个人日程会保留。",dismiss={confirm=null}) {
-            b.commit("已删除",{ b.goWeek(it.active(),it.active().week(b.today)) }) { it.remove(t.id) }
+            b.remove("已删除课表",{ b.goWeek(it.active(),it.active().week(b.today)) }) { it.remove(t.id) }
         }
     }
 }

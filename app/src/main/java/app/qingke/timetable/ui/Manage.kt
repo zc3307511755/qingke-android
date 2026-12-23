@@ -119,7 +119,8 @@ import kotlinx.coroutines.*
         }
     }
     if(delete)Confirm("删除 ${selected.size} 个时段？","相关单次调课也将删除。",dismiss={delete=false}){
-        b.save(t.dropCourses(selected),"已删除"){selected=emptySet()}
+        val deleting=selected
+        b.remove("已删除 ${deleting.size} 个上课时段",{selected=emptySet()}){it.withTerm(t.dropCourses(deleting))}
     }
 }
 
@@ -173,6 +174,9 @@ import kotlinx.coroutines.*
             Row {Chip("选择背景图"){picker.launch("image/*")};TextButton(onClick={s=s.copy(wallpaper="")}){Text("清除背景")}}
         }
         Panel("显示内容"){
+            Toggle("显示当前时间线",s.nowLine,"仅在今天的作息范围内显示"){s=s.copy(nowLine=it)}
+            Toggle("淡化今日已结束的课",s.dimPast){s=s.copy(dimPast=it)}
+            Toggle("显示非本周课程",s.otherWeeks,"仅标记空闲格，点击可跳到实际开课周"){s=s.copy(otherWeeks=it)}
             Toggle("网格线",s.line){s=s.copy(line=it)}
             Toggle("节次时间",s.showTime){s=s.copy(showTime=it)}
             Toggle("教室",s.showRoom){s=s.copy(showRoom=it)}

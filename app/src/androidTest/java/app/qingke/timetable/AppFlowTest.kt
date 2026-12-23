@@ -38,7 +38,7 @@ class AppFlowTest {
     @Test fun addEditCancelAndDeleteThroughUI() {
         check(BuildConfig.DEBUG)
         val before=book()
-        val base=Term(startDate="2026-09-07",name="界面验证")
+        val base=Term(startDate=LocalDate.now().plusWeeks(2).weekBase().toString(),name="界面验证")
         val other=Term(name="隔离表").example()
         runBlocking { store.update { Book(listOf(base,other)) } }
         try {
@@ -75,6 +75,9 @@ class AppFlowTest {
                 click(By.desc("删除课程"))
                 click("删除")
                 await { book().active().courses.isEmpty() }
+                assertEquals(other,book().terms[1])
+                click("撤销")
+                await { book().active().courses.singleOrNull()?.room=="B505" }
                 assertEquals(other,book().terms[1])
             }
         } finally {

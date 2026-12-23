@@ -10,6 +10,7 @@ import app.qingke.timetable.ui.*
 class MainActivity:ComponentActivity() {
     override fun onResume(){
         super.onResume()
+        board.updates.check()
         board.dayChanged(java.time.LocalDate.now())
         app.qingke.timetable.system.ReminderReceiver.reload(this)
     }
