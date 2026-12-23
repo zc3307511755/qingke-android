@@ -1,0 +1,78 @@
+package app.qingke.timetable.system
+
+import android.app.*
+import android.content.*
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import app.qingke.timetable.MainActivity
+import app.qingke.timetable.core.*
+import app.qingke.timetable.data.Store
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.*
+
+fun Context.exactOK()=Build.VERSION.SDK_INT<31 || getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+fun Context.notificationsOK()=NotificationManagerCompat.from(this).areNotificationsEnabled() &&
+    getSystemService(NotificationManager::class.java).getNotificationChannel("lessons")?.importance!=NotificationManager.IMPORTANCE_NONE
+
+fun openApp(ctx:Context,id:Int,tab:Int=1,term:String=""):PendingIntent=PendingIntent.getActivity(ctx,id,
+    Intent(ctx,MainActivity::class.java).putExtra("tab",tab).putExtra("term",term).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+class ReminderReceiver:BroadcastReceiver(){
+    override fun onReceive(context:Context,intent:Intent){
+        if(intent.action !in setOf(null,Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_DATE_CHANGED,
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED","qingke.rollover"))return
+        val result=goAsync()
+        scope.launch {
+            try { refresh(context,intent.getLongExtra("due",0L)) }
+            finally {result.finish()}
+        }
+    }
+    companion object {
+        private val lock=Mutex()
+        private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+        fun reload(ctx:Context){scope.launch{refresh(ctx.applicationContext)}}
+        suspend fun refresh(ctx:Context,trigger:Long=0)=lock.withLock {
+            runCatching {
+                val book=Store.get(ctx).load()
+                val now=System.currentTimeMillis()
+                val manager=ctx.getSystemService(AlarmManager::class.java)
+                val storage=ctx.getSharedPreferences("alarms",Context.MODE_PRIVATE)
+                val due=storage.getLong("due",0)
+                if(trigger>now && trigger!=due)return@runCatching
+                val valid=due>0 && due<=now && now-due<3600000
+                val rows=book.alerts(LocalDateTime.ofInstant(Instant.ofEpochMilli(if(valid)due else now),ZoneId.systemDefault()))
+                if(valid && ctx.notificationsOK()) {
+                    val nm=ctx.getSystemService(NotificationManager::class.java)
+                    nm.createNotificationChannel(NotificationChannel("lessons","课前与日程提醒",NotificationManager.IMPORTANCE_HIGH))
+                    rows.filter { it.millis() in due..now }.forEach { alert->
+                        val key=alert.key.hashCode()
+                        val notification=NotificationCompat.Builder(ctx,"lessons")
+                            .setContentTitle(alert.title).setContentText(alert.message)
+                            .setSmallIcon(app.qingke.timetable.R.drawable.ic_notification)
+                            .setContentIntent(openApp(ctx,key,0)).setAutoCancel(true).setOnlyAlertOnce(true)
+                            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
+                        runCatching { nm.notify(alert.key,key,notification) }
+                    }
+                }
+                val next=rows.firstOrNull{it.millis()>now}?.millis() ?: 0L
+                val pending=PendingIntent.getBroadcast(ctx,12,Intent(ctx,ReminderReceiver::class.java).putExtra("due",next),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                manager.cancel(pending)
+                storage.edit().putLong("due",next).commit()
+                if(next>0) {
+                    try {
+                        if(ctx.exactOK())manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,pending)
+                        else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,pending)
+                    }catch(_:SecurityException){manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,pending)}
+                }
+                Widgets.drawAll(ctx,book)
+            }.onFailure {android.util.Log.w("QingKe","刷新失败 "+it.javaClass.simpleName)}
+            Unit
+        }
+    }
+}

@@ -1,0 +1,181 @@
+package app.qingke.timetable.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qingke.timetable.core.*
+import java.time.LocalDate
+
+
+import app.qingke.timetable.system.*
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.compose.LifecycleResumeEffect
+
+@Composable fun Daily(b:Board,book:Book,entries:List<Lesson>){
+    val date=b.date
+    val t=book.active()
+    val week=date.weekBase(t.firstDay)
+    val events=book.agenda.filter{it.on(date)}
+    val courses=entries.filter{it.date==date}
+    val times=(events.map{if(it.allDay)-1 else it.start}+courses.map{it.course.start(t)}).distinct().sorted()
+    Column(Modifier.fillMaxSize().background(colors.background)){
+        Column(Modifier.background(colors.surface)){
+            Header("日程","${date.year}年${date.monthValue}月"){
+                TextButton(onClick={b.date=b.today}){Text("今天")}
+                Action(Mark.Plus,"添加日程"){b.open(EditAgenda(Agenda(date=date.toString()),true))}
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){
+                Box(Modifier.width(30.dp)){Action(Mark.Left,"上周"){ b.date=date.minusWeeks(1) }}
+                repeat(7){i->
+                    val d=week.plusDays(i.toLong())
+                    val selected=d==date
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(15.dp)).background(if(selected)colors.primaryContainer else Color.Transparent)
+                        .clickable { b.date=d }.padding(vertical=7.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                        Text(weekdays[d.dayOfWeek.value-1],color=muted,fontSize=12.sp)
+                        Text(d.dayOfMonth.toString(),fontWeight=FontWeight.Bold,color=if(selected || d==b.today)brand else colors.onSurface)
+                        val active=entries.any{it.date==d}||book.agenda.any{it.on(d)}
+                        Box(Modifier.size(4.dp).background(if(active)brand else Color.Transparent,CircleShape))
+                    }
+                }
+                Box(Modifier.width(30.dp)){Action(Mark.Right,"下周"){b.date=date.plusWeeks(1)}}
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            DateField("${courses.size} 次课 · ${events.size} 件事",date){b.date=it}
+            if(times.isEmpty())Panel{
+                Text("这一天还没有安排",fontWeight=FontWeight.Bold)
+                Hint("切换日期查看课程，或记录一件想做的事。")
+                Chip("添加日程",true){b.open(EditAgenda(Agenda(date=date.toString()),true))}
+            }
+            times.forEach { time->
+                courses.filter{it.course.start(t)==time}.forEach{row->
+                    val c=row.course
+                    val palette=ink(c.color,t.style.palette)
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.fill).clickable { b.details=listOf(row) }.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+                        Text(timeText(time),color=palette.text,fontWeight=FontWeight.Bold)
+                        Column(Modifier.weight(1f).padding(start=16.dp)){
+                            Text(c.name+(if(row.moved)" · 调课" else ""),color=palette.text,fontSize=17.sp,fontWeight=FontWeight.Bold)
+                            Text("至 ${timeText(c.end(t))}  ${c.room}  ${c.teacher}",color=palette.text,fontSize=13.sp)
+                        }
+                        Glyph(Mark.Right,tint=palette.text,size=18)
+                    }
+                }
+                events.filter{(if(it.allDay)-1 else it.start)==time}.forEach{a->
+                    val done=date.toString() in a.done
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface).clickable{b.open(EditAgenda(a))}.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+                        Checkbox(done,{b.commit(after={}){old->old.copy(agenda=old.agenda.map{if(it.id==a.id)it.checkDate(date) else it})}})
+                        Column(Modifier.weight(1f)){
+                            Text(a.title,fontWeight=FontWeight.Bold,color=if(done)muted else colors.onSurface,textDecoration=if(done)androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                            Hint((if(a.allDay)"全天" else "${timeText(a.start)}–${timeText(a.end)}")+"  "+a.repeat.title+"  "+a.place)
+                            if(a.note.isNotBlank())Hint(a.note)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+@Composable fun EventEditor(b:Board,page:EditAgenda){
+    var a by remember{mutableStateOf(page.item)}
+    var advance by remember{mutableStateOf(a.advance.coerceAtLeast(0).toString())}
+    var delete by remember{mutableStateOf(false)}
+    Form(if(page.fresh)"添加日程" else "编辑日程",b::back,{
+        val lead=if(a.advance<0)-1 else advance.toIntOrNull()?:-2
+        val result=a.copy(title=a.title.trim(),advance=lead)
+        b.commit(if(lead>=0)"已保存，请在「我的」检查通知权限" else "日程已保存",{
+            if(page.fresh||page.item.date!=a.date)b.date=a.date.asDate()
+            b.back()
+        }){old->old.copy(agenda=if(page.fresh)old.agenda+result else old.agenda.map{if(it.id==a.id)result else it})}
+    }) {
+        Panel {
+            Field("日程名称",a.title){a=a.copy(title=it.take(120))}
+            Field("地点",a.place){a=a.copy(place=it.take(180))}
+            DateField("开始日期",a.date.asDate()){a=a.copy(date=it.toString())}
+            Toggle("全天",a.allDay){a=a.copy(allDay=it)}
+            if(!a.allDay)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                TimeChip(a.start,"开始 ",Modifier.weight(1f)){a=a.copy(start=it)}
+                TimeChip(a.end,"结束 ",Modifier.weight(1f)){a=a.copy(end=it)}
+            }
+            Options(Cycle.entries.map{it.title},a.repeat.ordinal){a=a.copy(repeat=Cycle.entries[it])}
+            if(!page.fresh && page.item.repeat!=Cycle.ONCE)Hint("编辑或删除会影响整个重复系列，勾选完成只作用于当天。")
+        }
+        Panel{
+            Toggle("日程提醒",a.advance>=0,if(a.allDay)"全天事项以 08:00 为基准" else ""){a=a.copy(advance=if(it)0 else -1)}
+            if(a.advance>=0)Field("提前分钟（0–1440）",advance,number=true){advance=it.take(4)}
+            Field("备注",a.note,multi=true){a=a.copy(note=it.take(4096))}
+        }
+        if(!page.fresh)TextButton(onClick={delete=true}){Text("删除日程",color=colors.error)}
+    }
+    if(delete)Confirm("删除日程？","将移除「${a.title}」及其全部重复日期。",dismiss={delete=false}){
+        b.commit("已删除日程"){it.copy(agenda=it.agenda.filterNot{event->event.id==a.id})}
+    }
+}
+@Composable fun Notifications(b:Board,book:Book){
+    val ctx=LocalContext.current
+    var granted by remember {mutableStateOf(ctx.notificationsOK())}
+    var exact by remember{mutableStateOf(ctx.exactOK())}
+    var widgets by remember{mutableStateOf(Widgets.all(ctx))}
+    LifecycleResumeEffect(Unit){
+        granted=ctx.notificationsOK();exact=ctx.exactOK();widgets=Widgets.all(ctx)
+        onPauseOrDispose{}
+    }
+    val ask=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted=ctx.notificationsOK();ReminderReceiver.reload(ctx)}
+    var p by remember { mutableStateOf(book.prefs) }
+    var minutes by remember{mutableStateOf(p.advance.toString())}
+    var day by remember {mutableStateOf(b.today)}
+    Form("提醒与桌面组件",b::back,{
+        val n=minutes.toIntOrNull()
+        if(n==null||n !in 0..1440)b.say("请填写 0 到 1440 分钟")
+        else b.commit("设置已保存"){it.copy(prefs=p.copy(advance=n))}
+    }){
+        Panel("系统权限"){
+            if(!granted) {
+                Hint("通知未开启，系统无法显示课程与日程提醒。",true)
+                if(android.os.Build.VERSION.SDK_INT>=33)Chip("申请通知权限",true){ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)}
+            }else Hint("已允许通知")
+            Chip("系统通知设置"){
+                runCatching{ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,ctx.packageName))}.onFailure{b.say("请在系统设置中打开通知")}
+            }
+            if(!exact && android.os.Build.VERSION.SDK_INT>=31){
+                Hint("未开启精确闹钟，系统可能延迟提醒。")
+                Chip("允许精确闹钟"){runCatching{ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,android.net.Uri.parse("package:"+ctx.packageName)))}.onFailure{b.say("请在系统特殊应用权限中开启")}}
+            } else Hint("系统允许精确提醒。请保持应用后台可运行。")
+        }
+        Panel("当前课表"){
+            Toggle("课前提醒",p.remind,book.active().name){p=p.copy(remind=it)}
+            Field("提前分钟（0–1440）",minutes,number=true){minutes=it.take(4)}
+            DateField("免打扰日期",day){day=it}
+            Chip("这一天不提醒课程"){p=p.copy(muteDates=(p.muteDates+day.toString()).distinct())}
+            p.muteDates.sorted().forEach {d->TextButton(onClick={p=p.copy(muteDates=p.muteDates-d)}){Text("$d   ·   恢复提醒")}}
+        }
+        Panel("桌面组件"){
+            Hint("长按桌面空白处，从小组件中添加「晴课」的今日课程或周课表。在此为每个组件选择课表，选择后立即生效。")
+            widgets.forEach{(id,weekly)->
+                var bound by remember(id){mutableStateOf(Widgets.binding(ctx,id))}
+                Text((if(weekly)"周课表" else "今日课程")+" #$id")
+                if(bound!=""&&book.terms.none{it.id==bound})Hint("绑定课表已删除，请重选。",true)
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
+                    Chip("跟随当前",bound==""){Widgets.bind(ctx,id,"");bound=""}
+                    book.terms.forEach{t->Chip(t.name,t.id==bound){Widgets.bind(ctx,id,t.id);bound=t.id}}
+                }
+            }
+        }
+    }
+}

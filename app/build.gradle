@@ -1,0 +1,77 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+apply plugin: 'com.google.devtools.ksp'
+
+// Optional ASCII path for Windows JDKs that misread non-ASCII test worker classpaths.
+if (project.hasProperty('qingkeBuildRoot')) {
+    layout.buildDirectory.set(file(project.property('qingkeBuildRoot') + '/app'))
+}
+def stage = providers.gradleProperty('stage').getOrElse('10').toInteger()
+
+def signingFile = rootProject.file('.signing/release.properties')
+def releaseKeys = new Properties()
+if (signingFile.isFile()) signingFile.withInputStream { releaseKeys.load(it) }
+
+android {
+    namespace 'app.qingke.timetable'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.qingke.timetable'
+        minSdk 26
+        targetSdk 36
+        versionCode stage
+        versionName stage == 10 ? '1.0.0' : "0.${stage}.0"
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    signingConfigs {
+        if (signingFile.isFile()) {
+            localRelease {
+                storeFile rootProject.file('.signing/qingke.p12')
+                storePassword releaseKeys.getProperty('password')
+                keyAlias 'qingke'
+                keyPassword releaseKeys.getProperty('password')
+            }
+        }
+    }
+    buildTypes {
+        debug { versionNameSuffix '-dev' }
+        release {
+            minifyEnabled false
+            if (signingFile.isFile()) signingConfig signingConfigs.localRelease
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    buildFeatures { compose true; buildConfig true }
+    packaging { resources.excludes += ['META-INF/AL2.0','META-INF/LGPL2.1','META-INF/LICENSE*','META-INF/NOTICE*'] }
+    lint { abortOnError true }
+    testOptions { animationsDisabled = true }
+}
+ksp { arg('room.schemaLocation', file('schemas').path) }
+
+dependencies {
+    implementation 'androidx.exifinterface:exifinterface:1.4.1'
+    implementation 'androidx.core:core-ktx:1.17.0'
+    implementation 'androidx.activity:activity-compose:1.11.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4'
+    implementation 'androidx.compose.ui:ui:1.9.2'
+    implementation 'androidx.compose.ui:ui-tooling-preview:1.9.2'
+    implementation 'androidx.compose.foundation:foundation:1.9.2'
+    implementation 'androidx.compose.material3:material3:1.3.2'
+    implementation 'androidx.room:room-runtime:2.8.1'
+    implementation 'androidx.room:room-ktx:2.8.1'
+    ksp 'androidx.room:room-compiler:2.8.1'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    implementation 'com.google.code.gson:gson:2.13.2'
+    implementation 'org.jsoup:jsoup:1.21.2'
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
+}

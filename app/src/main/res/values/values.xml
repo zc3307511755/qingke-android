@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">晴课</string>
+    <color name="icon_bg">#096953</color>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#096953</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#F7FAF8</item>
+        <item name="android:navigationBarColor">#F7FAF8</item>
+    </style>
+</resources>

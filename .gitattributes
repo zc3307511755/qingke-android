@@ -1,0 +1,8 @@
+* text=auto
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
+*.ics -text whitespace=cr-at-eol
+*.qkb -text
+*.qkt -text

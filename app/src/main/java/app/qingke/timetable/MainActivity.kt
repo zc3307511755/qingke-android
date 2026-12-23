@@ -1,0 +1,33 @@
+package app.qingke.timetable
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import app.qingke.timetable.ui.*
+
+class MainActivity:ComponentActivity() {
+    override fun onResume(){
+        super.onResume()
+        board.dayChanged(java.time.LocalDate.now())
+        app.qingke.timetable.system.ReminderReceiver.reload(this)
+    }
+    override fun onNewIntent(intent:android.content.Intent){
+        super.onNewIntent(intent)
+        route(intent)
+    }
+    private fun route(i:android.content.Intent) {
+        if(!i.hasExtra("tab"))return
+        board.pendingTerm=i.getStringExtra("term").orEmpty()
+        board.pending=i.getIntExtra("tab",1).coerceIn(0,2)
+        if(board.loaded)board.route()
+    }
+    private val board:Board by viewModels()
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if(savedInstanceState==null) route(intent)
+        setContent { App(board) }
+    }
+}
