@@ -23,13 +23,14 @@ open class Widgets:AppWidgetProvider(){
         CoroutineScope(Dispatchers.IO).launch { try{ReminderReceiver.refresh(c)}finally{pending.finish()} }
     }
     override fun onDeleted(c:Context,ids:IntArray){
+        ReminderReceiver.reload(c)
         ids.forEach{c.getSharedPreferences("widgets",0).edit().remove(it.toString()).apply()}
     }
     companion object {
-        fun all(c:Context):List<Pair<Int,Boolean>> {
+        fun all(c:Context):List<Pair<Int,WidgetKind>> {
             val m=AppWidgetManager.getInstance(c)
-            return listOf(TodayWidget::class.java,WeekWidget::class.java).flatMap { cls->
-                m.getAppWidgetIds(ComponentName(c,cls)).map{ it to (cls==WeekWidget::class.java) }
+            return WidgetKind.entries.flatMap { kind->
+                m.getAppWidgetIds(ComponentName(c,kind.provider)).map{ it to kind }
             }
         }
         fun bind(c:Context,id:Int,term:String){
@@ -40,10 +41,21 @@ open class Widgets:AppWidgetProvider(){
         fun drawAll(c:Context,book:Book) {
             val manager=AppWidgetManager.getInstance(c)
             val widgets=all(c)
-            for((id,weekly) in widgets) {
+            var at=LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val now=System.currentTimeMillis()
+            for((id,kind) in widgets) {
+                val weekly=kind==WidgetKind.WEEK
                 val selected=binding(c,id)
                 val term=if(selected.isBlank())book.active() else book.terms.find{it.id==selected}
                 val options=manager.getAppWidgetOptions(id)
+                if(kind==WidgetKind.NEXT){
+                    val locked=options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY)==AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
+                    val (next,target)=NextWidget.renderClock(c,id,term,locked,now,c.exactOK(),
+                        options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,120))
+                    if(target!=null)at=minOf(at,target)
+                    manager.updateAppWidget(id,next)
+                    continue
+                }
                 val w=options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,300).coerceIn(130,650)
                 val h=options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,190).coerceIn(80,610)
                 val views=RemoteViews(c.packageName,R.layout.widget)
@@ -57,7 +69,6 @@ open class Widgets:AppWidgetProvider(){
             val midnight=PendingIntent.getBroadcast(c,13,Intent(c,ReminderReceiver::class.java).setAction("qingke.rollover"),PendingIntent.FLAG_IMMUTABLE)
             am.cancel(midnight)
             if(widgets.isNotEmpty()){
-                val at=LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
                 // Do not wake a sleeping device just to redraw the launcher.
                 if(c.exactOK()) {
                     try {

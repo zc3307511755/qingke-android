@@ -161,7 +161,11 @@ import kotlinx.coroutines.delay
             TextButton(onClick={ b.updates.notice=false; b.open(Section.UPDATES) }) {
                 Glyph(Mark.Import,size=17)
                 Spacer(Modifier.width(5.dp))
-                Text(if(b.updates.release!=null)"有新版本" else "检查更新")
+                Text(when(b.updates.phase){
+                    app.qingke.timetable.update.Phase.READY -> "继续安装"
+                    app.qingke.timetable.update.Phase.DOWNLOADING -> "下载中"
+                    else -> if(b.updates.release!=null)"有新版本" else "检查更新"
+                })
             }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {

@@ -70,6 +70,12 @@ class Board(application:Application):AndroidViewModel(application) {
         val tabId=pending?:return
         pending=null
         val book=data.value?:return
+        if(tabId==3){
+            updates.resume()
+            updates.notice=false
+            if(pages.lastOrNull()!=Section.UPDATES)open(Section.UPDATES)
+            return
+        }
         pages.filterIsInstance<Preview>().forEach{it.close()}
         pages.clear();details=emptyList();chooseWeek=false;tab=tabId;date=today
         val requested=book.terms.find {it.id==pendingTerm}

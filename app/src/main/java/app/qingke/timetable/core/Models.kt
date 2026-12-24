@@ -38,6 +38,7 @@ data class Style(
     val sun: Int = 0,
     val wallpaper: String = "",
     val opacity: Int = 95,
+    val showCountdown: Boolean = true,
     val nowLine: Boolean = true,
     val dimPast: Boolean = true
 )
@@ -155,6 +156,7 @@ data class Preferences(
     val current: String = "",
     val dark: Int = 0,
     val remind: Boolean = false,
+    val countdown: Boolean = false,
     val advance: Int = 20,
     val muteDates: List<String> = emptyList()
 )

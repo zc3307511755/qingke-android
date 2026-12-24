@@ -58,6 +58,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             Spacer(Modifier.height(12.dp))
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            if(date==b.today && t.style.showCountdown && courses.isNotEmpty()){
+                t.nextLesson(courses,date,b.minute)?.let{FocusRow(b,t,it,courses)}
+            }
             DateField("${courses.size} 次课 · ${events.size} 件事",date){b.date=it}
             if(times.isEmpty())Panel{
                 Text("这一天还没有安排",fontWeight=FontWeight.Bold)
@@ -161,15 +164,27 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
         Panel("当前课表"){
             Toggle("课前提醒",p.remind,book.active().name){p=p.copy(remind=it)}
             Field("提前分钟（0–1440）",minutes,number=true){minutes=it.take(4)}
+            if(p.remind){
+                Toggle("锁屏倒计时",p.countdown,"课前通知显示距上课时间，开课后自动消失。锁屏内容受系统隐私设置控制。"){p=p.copy(countdown=it)}
+                if(p.countdown && minutes.toIntOrNull()==0)Hint("提前时间为 0 时只发送普通提醒。",true)
+            }
             DateField("免打扰日期",day){day=it}
             Chip("这一天不提醒课程"){p=p.copy(muteDates=(p.muteDates+day.toString()).distinct())}
             p.muteDates.sorted().forEach {d->TextButton(onClick={p=p.copy(muteDates=p.muteDates-d)}){Text("$d   ·   恢复提醒")}}
         }
         Panel("桌面组件"){
-            Hint("长按桌面空白处，从小组件中添加「晴课」的今日课程或周课表。在此为每个组件选择课表，选择后立即生效。")
-            widgets.forEach{(id,weekly)->
+            Hint("长按桌面空白处，从小组件中添加「晴课」的下一节课、今日课程或周课表。在此为每个组件选择课表，选择后立即生效。")
+            Hint("下一节课组件会在上下课时切换。未允许精确闹钟时显示目标时刻，刷新可能延迟。")
+            if(android.appwidget.AppWidgetManager.getInstance(ctx).isRequestPinAppWidgetSupported){
+                Chip("添加下一节课组件",true){
+                    val manager=android.appwidget.AppWidgetManager.getInstance(ctx)
+                    val provider=android.content.ComponentName(ctx,NextWidget::class.java)
+                    if(!runCatching{manager.requestPinAppWidget(provider,null,null)}.getOrDefault(false))b.say("请从桌面组件列表添加")
+                }
+            }
+            widgets.forEach{(id,kind)->
                 var bound by remember(id){mutableStateOf(Widgets.binding(ctx,id))}
-                Text((if(weekly)"周课表" else "今日课程")+" #$id")
+                Text("${kind.title} #$id")
                 if(bound!=""&&book.terms.none{it.id==bound})Hint("绑定课表已删除，请重选。",true)
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
                     Chip("跟随当前",bound==""){Widgets.bind(ctx,id,"");bound=""}

@@ -174,6 +174,7 @@ import kotlinx.coroutines.*
             Row {Chip("选择背景图"){picker.launch("image/*")};TextButton(onClick={s=s.copy(wallpaper="")}){Text("清除背景")}}
         }
         Panel("显示内容"){
+            Toggle("上下课倒计时",s.showCountdown,"本周和今日日程显示剩余时间与课次"){s=s.copy(showCountdown=it)}
             Toggle("显示当前时间线",s.nowLine,"仅在今天的作息范围内显示"){s=s.copy(nowLine=it)}
             Toggle("淡化今日已结束的课",s.dimPast){s=s.copy(dimPast=it)}
             Toggle("显示非本周课程",s.otherWeeks,"仅标记空闲格，点击可跳到实际开课周"){s=s.copy(otherWeeks=it)}

@@ -16,6 +16,25 @@ const val MAX_SIZE=220_000_000L
 private const val DAY=86_400_000L
 fun checkDue(now:Long,previous:Long)=previous<=0L || now<previous || now-previous>=DAY
 
+// An unsuccessful attempt should not suppress checks for a full day.
+fun autoDue(now:Long,success:Long,attempt:Long)=checkDue(now,success) &&
+    (attempt<=success || now<attempt || now-attempt>=30*60000L)
+fun Release.manifest():String=json.toJson(JsonObject().apply{
+    addProperty("version",version)
+    addProperty("notes",message)
+    addProperty("size",size)
+    addProperty("sha256",hash)
+})
+suspend fun recheck(info:Release,file:File){
+    require(file.length()==info.size)
+    file.inputStream().use { input->
+        writeChecked(info,input,object:OutputStream(){
+            override fun write(b:Int){}
+            override fun write(bytes:ByteArray,off:Int,len:Int){}
+        }){}
+    }
+}
+
 private fun parts(value:String):List<Int>{
     require(Regex("""(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})""").matches(value))
     return value.split(".").map(String::toInt)

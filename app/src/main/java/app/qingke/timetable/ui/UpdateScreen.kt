@@ -21,6 +21,10 @@ import java.time.LocalDate
 
 
 import android.content.Intent
+import android.app.NotificationManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.qingke.timetable.BuildConfig
@@ -33,6 +37,7 @@ import java.time.format.DateTimeFormatter
     val u=b.updates
     if(!u.notice)return
     val info=u.release?:return
+    LaunchedEffect(info.version){u.markSeen()}
     AlertDialog(
         onDismissRequest={u.notice=false},
         title={Text("晴课 ${info.version} 可用")},
@@ -47,8 +52,18 @@ import java.time.format.DateTimeFormatter
     val u=b.updates
     val phase=u.phase
     val info=u.release
+    LaunchedEffect(info){if(info!=null){u.notice=false;u.markSeen()}}
+    val manager=ctx.getSystemService(NotificationManager::class.java)
+    fun canNotify()=manager.areNotificationsEnabled() && manager.getNotificationChannel("versions")?.importance!=NotificationManager.IMPORTANCE_NONE
+    var notify by remember{mutableStateOf(canNotify())}
+    val ask=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){accepted->
+        notify=canNotify()
+        if(accepted && notify)u.enableBackground(true)
+        else b.say("需要通知权限才能提醒新版本")
+    }
     var allowed by remember {mutableStateOf(false)}
     LifecycleResumeEffect(ctx){
+        notify=canNotify()
         allowed=ctx.packageManager.canRequestPackageInstalls()
         onPauseOrDispose {}
     }
@@ -88,8 +103,9 @@ import java.time.format.DateTimeFormatter
                     TextButton(onClick=u::cancel){Text("取消")}
                 }
                 Phase.READY->{
-                    Hint(if(allowed)"请在 Android 安装界面确认升级。" else "请在系统设置中允许晴课安装应用，返回后再点「安装更新」。")
+                    Hint(if(allowed)"可重新打开此页继续安装。请在 Android 安装界面确认升级。" else "请在系统设置中允许晴课安装应用，返回后再点「安装更新」。")
                     Button(onClick={u.install(ctx)},Modifier.fillMaxWidth()){Text(if(allowed)"安装更新" else "允许安装")}
+                    TextButton(onClick={u.check(true)}){Text("重新检查版本")}
                 }
                 else->{
                     Button(onClick={if(info==null)u.check(true) else u.download()},Modifier.fillMaxWidth()){
@@ -107,7 +123,21 @@ import java.time.format.DateTimeFormatter
             if(u.checked>0)Hint("上次成功检查  "+Instant.ofEpochMilli(u.checked).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")))
         }
         Panel {
-            Toggle("自动检查更新",u.automatic,"打开应用时检查，每 24 小时最多一次。",u::setAuto)
+            Toggle("自动检查更新",u.automatic,"打开应用时检查。成功后间隔 24 小时，失败后 30 分钟可自动重试。",u::setAuto)
+            if(u.automatic){
+                Toggle("后台检查并通知",u.background,"联网后由系统择时检查，新版本只通知一次。"){on->
+                    when {
+                        !on || notify -> u.enableBackground(on)
+                        Build.VERSION.SDK_INT>=33 -> ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        else -> b.say("请先开启系统通知")
+                    }
+                }
+                if(!notify)TextButton(onClick={
+                    runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)) }
+                        .onFailure{b.say("请在系统设置中打开通知")}
+                }){Text("前往系统通知设置")}
+            }
             Hint("仅向 GitHub 请求公开版本信息，不上传课表、截图或 API 密钥。下载需手动确认。")
             HorizontalDivider(color=colors.outlineVariant)
             TextButton(onClick={

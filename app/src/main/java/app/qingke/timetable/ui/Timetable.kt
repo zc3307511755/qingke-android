@@ -91,7 +91,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
         if(t.courses.isEmpty()){
             if(short) TextButton(onClick=b::example){Text("体验示例课表")} else Welcome(b,t)
         }else if(!short && current==w){
-            t.nextLesson(entries,b.today,b.minute)?.let{FocusRow(b,t,it)}
+            t.nextLesson(entries,b.today,b.minute)?.let{
+                Box(Modifier.padding(horizontal=14.dp,vertical=3.dp)){FocusRow(b,t,it,rows)}
+            }
         }
         if(hidden>0 || b.expanded) {
             Row(Modifier.fillMaxWidth().background(colors.primaryContainer).clickable { b.expanded=!b.expanded }.padding(horizontal=18.dp,vertical=8.dp)) {
@@ -142,28 +144,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
                 }
             }
         }
-    }
-}
-
-@Composable private fun FocusRow(b:Board,t:Term,item:Lesson){
-    val active=item.ongoing(t,b.today,b.minute)
-    val label=when{
-        active -> "上课中"
-        item.date==b.today -> "下一节"
-        item.date==b.today.plusDays(1) -> "明天"
-        else -> "${item.date.monthValue}月${item.date.dayOfMonth}日"
-    }
-    val c=item.course
-    Row(Modifier.padding(horizontal=14.dp,vertical=3.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-        .background(if(active)colors.primaryContainer else colors.surfaceVariant)
-        .clickable{b.details=listOf(item)}.padding(horizontal=12.dp,vertical=10.dp),
-        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        Box(Modifier.size(7.dp).background(brand,CircleShape))
-        Text(label,color=brand,fontWeight=FontWeight.Bold,fontSize=13.sp,maxLines=1)
-        Text(timeText(if(active)c.end(t) else c.start(t))+if(active)" 下课" else "",fontSize=13.sp,color=muted,maxLines=1)
-        Text(listOfNotNull(c.name,c.room.takeIf{t.style.showRoom && it.isNotBlank()}).joinToString(" · "),
-            Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-        Glyph(Mark.Right,tint=muted,size=14)
     }
 }
 
@@ -289,9 +269,13 @@ import androidx.compose.ui.platform.LocalWindowInfo
         }
         if(isToday && t.style.nowLine)t.clockRow(b.minute)?.let{position->
             val tint=if(LocalDim.current)Color(0xFFFF9286) else Color(0xFFE24A3A)
+            val onCard=items.any { position>it.course.first-1 && position<it.course.last } ||
+                hints.any { position>it.course.first-1 && position<it.course.last }
             Canvas(Modifier.fillMaxSize().semantics{contentDescription="当前时间 ${timeText(b.minute)}"}){
                 val y=cell.toPx()*position
-                drawLine(tint,Offset(2.dp.toPx(),y),Offset(size.width,y),1.5.dp.toPx())
+                if(onCard){
+                    drawCircle(tint,3.dp.toPx(),Offset(size.width-3.dp.toPx(),y))
+                }else drawLine(tint,Offset(2.dp.toPx(),y),Offset(size.width,y),1.5.dp.toPx())
                 drawCircle(tint,3.dp.toPx(),Offset(3.dp.toPx(),y))
             }
         }

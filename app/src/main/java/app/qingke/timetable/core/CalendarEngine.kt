@@ -61,7 +61,7 @@ fun Term.visibleDays(week: Int, items: List<Lesson>, expanded: Boolean=false): L
     }
 }
 
-data class Alert(val key: String, val at: LocalDateTime, val title: String, val message: String, val event: Boolean=false) {
+data class Alert(val key: String, val at: LocalDateTime, val title: String, val message: String, val event: Boolean=false, val starts:LocalDateTime?=null) {
     fun millis(zone: ZoneId = ZoneId.systemDefault()) = at.atZone(zone).toInstant().toEpochMilli()
 }
 
@@ -74,7 +74,7 @@ fun Book.alerts(now: LocalDateTime): List<Alert> {
         val at=row.start(table).minusMinutes(prefs.advance.toLong())
         if (at<now) continue
         val info=listOf(row.course.timeRange(table),row.course.room,row.course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
-        out+=Alert("c-${table.id}-${row.key}",at,row.course.name,info)
+        out+=Alert("c-${table.id}-${row.key}",at,row.course.name,info,starts=row.start(table))
     }
     for (a in agenda) if (a.advance >= 0) {
         val base=a.date.asDate()

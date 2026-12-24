@@ -10,7 +10,7 @@ import app.qingke.timetable.ui.*
 class MainActivity:ComponentActivity() {
     override fun onResume(){
         super.onResume()
-        board.updates.check()
+        board.updates.resume()
         board.dayChanged(java.time.LocalDate.now())
         app.qingke.timetable.system.ReminderReceiver.reload(this)
     }
@@ -19,6 +19,11 @@ class MainActivity:ComponentActivity() {
         route(intent)
     }
     private fun route(i:android.content.Intent) {
+        if(i.action==app.qingke.timetable.update.OPEN_UPDATE){
+            board.pending=3
+            if(board.loaded)board.route()
+            return
+        }
         if(!i.hasExtra("tab"))return
         board.pendingTerm=i.getStringExtra("term").orEmpty()
         board.pending=i.getIntExtra("tab",1).coerceIn(0,2)
