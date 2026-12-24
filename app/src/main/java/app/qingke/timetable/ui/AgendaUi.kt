@@ -33,6 +33,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val week=date.weekBase(t.firstDay)
     val events=book.agenda.filter{it.on(date)}
     val courses=entries.filter{it.date==date}
+    val large=androidx.compose.ui.platform.LocalDensity.current.fontScale>1.5f
+    val focus=if(date==b.today && t.style.showCountdown)t.nextLesson(courses,date,b.minute) else null
     val times=(events.map{if(it.allDay)-1 else it.start}+courses.map{it.course.start(t)}).distinct().sorted()
     Column(Modifier.fillMaxSize().background(colors.background)){
         Column(Modifier.background(colors.surface)){
@@ -48,7 +50,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(15.dp)).background(if(selected)colors.primaryContainer else Color.Transparent)
                         .clickable { b.date=d }.padding(vertical=7.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                         Text(weekdays[d.dayOfWeek.value-1],color=muted,fontSize=12.sp)
-                        Text(d.dayOfMonth.toString(),fontWeight=FontWeight.Bold,color=if(selected || d==b.today)brand else colors.onSurface)
+                        Text(d.dayOfMonth.toString(),fontSize=if(large)13.sp else 16.sp,fontWeight=FontWeight.Bold,color=if(selected || d==b.today)brand else colors.onSurface)
                         val active=entries.any{it.date==d}||book.agenda.any{it.on(d)}
                         Box(Modifier.size(4.dp).background(if(active)brand else Color.Transparent,CircleShape))
                     }
@@ -58,9 +60,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             Spacer(Modifier.height(12.dp))
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            if(date==b.today && t.style.showCountdown && courses.isNotEmpty()){
-                t.nextLesson(courses,date,b.minute)?.let{FocusRow(b,t,it,courses)}
-            }
+            focus?.let{FocusRow(b,t,it,courses)}
             DateField("${courses.size} 次课 · ${events.size} 件事",date){b.date=it}
             if(times.isEmpty())Panel{
                 Text("这一天还没有安排",fontWeight=FontWeight.Bold)
@@ -68,14 +68,15 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                 Chip("添加日程",true){b.open(EditAgenda(Agenda(date=date.toString()),true))}
             }
             times.forEach { time->
-                courses.filter{it.course.start(t)==time}.forEach{row->
+                courses.filter{it.course.start(t)==time && it!=focus}.forEach{row->
                     val c=row.course
                     val palette=ink(c.color,t.style.palette)
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.fill).clickable { b.details=listOf(row) }.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
-                        Text(timeText(time),color=palette.text,fontWeight=FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface).clickable { b.details=listOf(row) }.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+                        Text(timeText(time),color=colors.onSurface,fontWeight=FontWeight.Bold)
+                        Box(Modifier.padding(start=12.dp).size(4.dp,42.dp).background(palette.text,CircleShape))
                         Column(Modifier.weight(1f).padding(start=16.dp)){
-                            Text(c.name+(if(row.ongoing(t,b.today,b.minute))" · 上课中" else "")+(if(row.moved)" · 调课" else ""),color=palette.text,fontSize=17.sp,fontWeight=FontWeight.Bold)
-                            Text("至 ${timeText(c.end(t))}  ${c.room}  ${c.teacher}",color=palette.text,fontSize=13.sp)
+                            Text(c.name+(if(row.ongoing(t,b.today,b.minute))" · 上课中" else "")+(if(row.moved)" · 调课" else ""),color=colors.onSurface,fontSize=17.sp,fontWeight=FontWeight.Bold)
+                            Text("至 ${timeText(c.end(t))}  ${c.room}  ${c.teacher}",color=muted,fontSize=13.sp)
                         }
                         Glyph(Mark.Right,tint=palette.text,size=18)
                     }

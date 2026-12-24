@@ -5,7 +5,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.Charset
 
 data class Draft(val course:Course,val source:String,val issue:String="",val review:String="")
-data class ImportRow(val draft:Draft,val problem:String="",val duplicate:Int=0,val collision:Boolean=false,val fresh:Course?=null)
+data class ImportRow(val draft:Draft,val problem:String="",val duplicate:Int=0,val collision:Boolean=false,val fresh:Course?=null,val conflictWith:String="")
 data class Report(val rows:List<ImportRow>,val result:Term) {
     val errors get()=rows.count{it.problem.isNotEmpty()}
     val added get()=rows.count{it.fresh!=null}
@@ -35,20 +35,22 @@ fun review(t:Term,drafts:List<Draft>,replace:Boolean):Report {
     }
     require(courses.size<=1500 && courses.sumOf{it.weeks.size}<=16000){"课程过多，请分课表导入"}
     val result=target.copy(courses=courses)
-    val conflicts=hashSetOf<String>()
+    val conflicts=mutableMapOf<String,String>()
     var last:Lesson?=null
     for(item in result.lessons()){
         val previous=last
         if(previous!=null && previous.overlaps(item,t)){
-            conflicts+=previous.course.id;conflicts+=item.course.id
+            val date="${item.date.monthValue}月${item.date.dayOfMonth}日"
+            conflicts.putIfAbsent(previous.course.id,"$date · ${item.course.name}")
+            conflicts.putIfAbsent(item.course.id,"$date · ${previous.course.name}")
         }
         if(previous==null || previous.date!=item.date || item.course.end(t)>previous.course.end(t))last=item
     }
-    return Report(processed.map{it.copy(collision=it.fresh?.id in conflicts)},result)
+    return Report(processed.map{it.copy(collision=it.fresh?.id in conflicts,conflictWith=conflicts[it.fresh?.id].orEmpty())},result)
 }
 
 fun parseDay(value:String):Int {
-    val day=value.trim().removePrefix("星期").removePrefix("周").replace("天","日")
+    val day=value.trim().removePrefix("礼拜").removePrefix("星期").removePrefix("周").replace("天","日")
     return day.toIntOrNull()?: (weekdays.indexOf(day)+1)
 }
 
@@ -74,8 +76,8 @@ fun decode(bytes:ByteArray):String {
     return raw.removePrefix("\uFEFF").replace("\r\n","\n").replace('\r','\n')
 }
 
-private fun records(input:String):List<Pair<Int,List<String>>>{
-    val delimiter=if('\t' in input.substringBefore('\n'))'\t' else ','
+internal fun records(input:String):List<Pair<Int,List<String>>>{
+    val delimiter=if(input.lineSequence().take(20).any{'\t' in it})'\t' else ','
     val result=mutableListOf<Pair<Int,List<String>>>()
     val fields=mutableListOf<String>()
     val value=StringBuilder()
@@ -109,7 +111,9 @@ private fun records(input:String):List<Pair<Int,List<String>>>{
     return result
 }
 fun csv(input:String,t:Term):List<Draft>{
-    val rows=records(input.removePrefix("\uFEFF"))
+    return csvRows(records(input.removePrefix("\uFEFF")),t)
+}
+internal fun csvRows(rows:List<Pair<Int,List<String>>>,t:Term):List<Draft>{
     require(rows.size>=2){"CSV 需要标题和至少一行课程"}
     val headers=rows.first().second.map{it.lowercase().replace(" ","")}
     require(headers.any{it in listOf("课程名称","课程名","课程","名称","name")}){"没有课程名称列，请参照模板"}
@@ -138,4 +142,13 @@ fun csv(input:String,t:Term):List<Draft>{
         }
         Draft(c,"第 $line 行",error,if(error!="")values.joinToString(" · ").take(300) else "")
     }
+}
+
+fun Draft.canFill(t:Term)=course.weeks.isEmpty() &&
+    (issue.isBlank() || issue=="周次无效或超出学期" || issue==course.invalid(t))
+fun Draft.fillWeeks(t:Term,selection:List<Int>):Draft{
+    if(!canFill(t))return this
+    require(selection.isNotEmpty() && selection.all{it in 1..t.weekCount})
+    val fixed=course.copy(weeks=selection.distinct().sorted())
+    return copy(course=fixed,issue=fixed.invalid(t).orEmpty(),review="已手动补填周次 · "+review.removePrefix("未读出周次，请选择 · "))
 }

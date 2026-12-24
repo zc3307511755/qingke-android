@@ -49,7 +49,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
     val window=LocalWindowInfo.current.containerSize
     val density=LocalDensity.current
     val small=window.width<360*density.density || density.fontScale>1.18f
-    val short=window.height<510*density.density
+    val minimumHeight=if(density.fontScale>1.38f)575 else 510
+    val short=window.height < minimumHeight*density.density
     val travel=remember { Animatable(0f) }
     var previous by remember { mutableIntStateOf(w) }
     LaunchedEffect(w){
@@ -68,14 +69,15 @@ import androidx.compose.ui.platform.LocalWindowInfo
             }
         }) { change,amount -> change.consume();dx+=amount }
     }
-    Column(Modifier.fillMaxSize().background(colors.surface)) {
+    Column(Modifier.fillMaxSize().background(colors.background)) {
         Row(Modifier.fillMaxWidth().padding(start=15.dp,end=5.dp,top=6.dp,bottom=5.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { b.chooseWeek=true }.padding(5.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text("第 $w 周",fontSize=if(small)20.sp else 25.sp,lineHeight=31.sp,fontWeight=FontWeight.Bold,maxLines=1)
+                    Text("第 $w 周",fontSize=if(small)21.sp else 29.sp,lineHeight=35.sp,fontWeight=FontWeight.Bold,maxLines=1)
                     Spacer(Modifier.width(4.dp));Glyph(Mark.Down,tint=muted,size=16)
                 }
                 val dateLabel=when {
+                    current==w && density.fontScale>1.38f -> "${b.today.monthValue}月${b.today.dayOfMonth}日"
                     current==w -> b.today.pretty()
                     current<1 && w==1 -> "${t.startDate.asDate().monthValue}月${t.startDate.asDate().dayOfMonth}日开学"
                     current>t.weekCount && w==t.weekCount -> "本学期已结束"
@@ -84,9 +86,15 @@ import androidx.compose.ui.platform.LocalWindowInfo
                 Text(dateLabel,color=muted,fontSize=13.sp,lineHeight=20.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
             if(current in 1..t.weekCount && current!=w) TextButton(onClick={b.goWeek(t,current)},modifier=Modifier.width(46.dp),contentPadding=PaddingValues(0.dp)) {Text("本周")}
-            Action(Mark.Plus,"添加课程"){ b.open(EditCourse(t.newCourse())) }
-            Action(Mark.Import,"导入课程"){ b.open(Section.IMPORT) }
-            if(!small || current==w || current !in 1..t.weekCount)Action(Mark.Share,"分享与备份"){ b.open(Section.FILES) }
+            Row(Modifier.clip(CircleShape).background(colors.surface)){
+                Action(Mark.Import,"导入课程"){ b.open(Section.IMPORT) }
+                if(!small || current==w || current !in 1..t.weekCount)Action(Mark.Share,"分享与备份"){ b.open(Section.FILES) }
+            }
+            Spacer(Modifier.width(7.dp))
+            IconButton(onClick={b.open(EditCourse(t.newCourse()))},modifier=Modifier.background(brand,CircleShape)){
+                Glyph(Mark.Plus,"添加课程",colors.onPrimary,24)
+            }
+            Spacer(Modifier.width(8.dp))
         }
         if(t.courses.isEmpty()){
             if(short) TextButton(onClick=b::example){Text("体验示例课表")} else Welcome(b,t)
@@ -101,11 +109,17 @@ import androidx.compose.ui.platform.LocalWindowInfo
                 Text(if(b.expanded)"恢复默认" else "展开",color=brand,fontWeight=FontWeight.Bold,fontSize=13.sp)
             }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().then(swipe).padding(end=6.dp).graphicsLayer{
+        val wideText=density.fontScale>1.16f
+        val leftWidth=if(density.fontScale>1.65f)72 else if(wideText)60 else if(t.style.showTime)48 else 32
+        val minGrid=leftWidth+6+(if(density.fontScale>1.65f)82 else if(wideText)62 else 43)*days.size
+        val pan=window.width/density.density<minGrid
+        val move=if(pan)Modifier.horizontalScroll(rememberScrollState()).width(minGrid.dp) else swipe
+        Column(Modifier.weight(1f).fillMaxWidth().padding(top=6.dp).clip(RoundedCornerShape(topStart=22.dp,topEnd=22.dp))
+            .background(colors.surface).then(move).padding(end=6.dp).graphicsLayer{
             translationX=travel.value*22.dp.toPx()
             alpha=1f-.3f*kotlin.math.abs(travel.value)
         }) {
-            val left=if(t.style.showTime)46.dp else 32.dp
+            val left=leftWidth.dp
             Row(Modifier.fillMaxWidth().padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text("${start.monthValue}月",Modifier.width(left),textAlign=TextAlign.Center,fontSize=12.sp,color=muted,maxLines=1)
                 days.forEach { day->
@@ -114,13 +128,13 @@ import androidx.compose.ui.platform.LocalWindowInfo
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).clickable { b.date=date;b.tab=0 },
                         horizontalAlignment=Alignment.CenterHorizontally) {
                         Text(weekdays[day-1],fontSize=13.sp,lineHeight=19.sp,color=if(today)brand else muted,fontWeight=FontWeight.Medium)
-                        Box(Modifier.size(29.dp).clip(CircleShape).background(if(today)brand else Color.Transparent),contentAlignment=Alignment.Center){
-                            Text(date.dayOfMonth.toString(),fontSize=15.sp,lineHeight=18.sp,fontWeight=FontWeight.Bold,color=if(today)colors.onPrimary else colors.onSurface)
+                        Box(Modifier.sizeIn(minWidth=29.dp,minHeight=29.dp).size(with(density){24.sp.toDp()}).clip(CircleShape).background(if(today)brand else Color.Transparent),contentAlignment=Alignment.Center){
+                            Text(date.dayOfMonth.toString(),maxLines=1,fontSize=15.sp,lineHeight=18.sp,fontWeight=FontWeight.Bold,color=if(today)colors.onPrimary else colors.onSurface)
                         }
                     }
                 }
             }
-            val cell=t.style.cellHeight.dp
+            val cell=(t.style.cellHeight*if(wideText)density.fontScale.coerceAtMost(2f) else 1f).dp
             val total=cell*t.periods.size
             Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
                 Box(Modifier.fillMaxWidth().height(total)){ Wallpaper(t.style.wallpaper) }
@@ -131,8 +145,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
                                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                                 val active=current==w && b.minute in p.start until p.end
                                 Text((i+1).toString(),color=if(active)brand else colors.onSurface,fontWeight=if(active)FontWeight.Bold else FontWeight.SemiBold,fontSize=14.sp,lineHeight=17.sp,maxLines=1)
-                                if(t.style.showTime)Text(timeText(p.start),color=muted,fontSize=10.sp,lineHeight=14.sp,maxLines=1)
-                                if(t.style.showTime && t.style.cellHeight>=65)Text(timeText(p.end),color=muted,fontSize=10.sp,lineHeight=14.sp,maxLines=1)
+                                if(t.style.showTime)Text(timeText(p.start),color=muted,fontSize=11.sp,lineHeight=14.sp,maxLines=1)
+                                if(t.style.showTime && t.style.cellHeight>=65)Text(timeText(p.end),color=muted,fontSize=11.sp,lineHeight=14.sp,maxLines=1)
                             }
                         }
                     }
@@ -244,6 +258,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
             val lines=((height.value-8f)/(scale*(font+4))).toInt().coerceAtLeast(1)
             val available=lines-if(tag.isNotEmpty() && lines>1)1 else 0
             val details=when{
+                lines<=2 && title.length>=4 -> 0
                 detail.isBlank() || group.size>1 || available<2 -> 0
                 available>=5 -> 2
                 else -> 1
@@ -251,6 +266,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
             Column(Modifier.offset(y=cell*(first-1)).height(height).fillMaxWidth().padding(1.5.dp)
                 .alpha(if(past).62f else 1f).clip(shape).background(paint.fill.copy(alpha=style.opacity/100f))
                 .then(if(active)Modifier.border(2.dp,paint.text,shape) else Modifier)
+                .semantics{contentDescription=group.joinToString("，"){it.course.name+" "+it.course.timeRange(t)+" "+it.course.room}}
                 .clickable { b.details=group }.padding(horizontal=2.dp,vertical=2.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                 Text(title,fontWeight=FontWeight.Bold,fontSize=font.sp,lineHeight=(font+4).sp,textAlign=TextAlign.Center,color=paint.text,

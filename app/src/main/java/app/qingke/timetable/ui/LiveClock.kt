@@ -48,31 +48,54 @@ import kotlinx.coroutines.delay
     val c=item.course
     val sameDay=item.date==b.today
     val live=t.style.showCountdown && sameDay
-    val whenText=timeText(if(clock.active)c.end(t) else c.start(t))
     val room=c.room.takeIf{t.style.showRoom && it.isNotBlank()}
-    val title=listOfNotNull(c.name,room).joinToString(" · ")
-    val fill=if(clock.active)colors.primaryContainer else colors.surfaceVariant
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(fill)
-        .clickable{b.details=listOf(item)}.padding(horizontal=13.dp,vertical=10.dp)){
-        val compact=maxWidth<290.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale>1.15f
-        Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
-                Box(Modifier.size(7.dp).background(brand,CircleShape))
-                Text(if(!live && sameDay){if(clock.active)"上课中" else "下一节"}else clock.caption,
-                    fontSize=13.sp,fontWeight=FontWeight.Bold,color=brand,maxLines=1)
-                if(live)Seconds(clock.at,if(compact)16.sp else 19.sp)
-                else Text(whenText,fontSize=13.sp,color=muted)
-                if(live){
-                    Spacer(Modifier.weight(1f))
-                    Text(if(clock.remaining==0)"今日最后一堂" else "今日待上 ${clock.remaining} 堂",
-                        color=muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                }else Text(title,Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Glyph(Mark.Right,tint=muted,size=14)
+    val heading=when{
+        clock.active -> "上课中"
+        sameDay -> "下一节"
+        else -> clock.caption
+    }
+    val desc=listOfNotNull(c.timeRange(t),room).joinToString(" · ")
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        .background(if(clock.active)colors.primaryContainer else colors.surface)
+        .clickable{b.details=listOf(item)}.padding(horizontal=14.dp,vertical=12.dp)){
+        val scale=androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val compact=maxWidth<300.dp || scale>1.15f
+        val stack=scale>1.38f
+        @Composable fun target(){
+            if(live){
+                if(stack){
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        Text(clock.caption,fontSize=12.sp,fontWeight=FontWeight.Medium,color=brand)
+                        Seconds(clock.at,14.sp)
+                    }
+                }else Column(horizontalAlignment=Alignment.End){
+                    Text(clock.caption,fontSize=12.sp,fontWeight=FontWeight.Medium,color=brand)
+                    Seconds(clock.at,if(compact)16.sp else 21.sp)
+                }
+            }else Glyph(Mark.Right,tint=muted,size=16)
+        }
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            if(!compact){
+                if(clock.active){
+                    val start=c.start(t)
+                    val progress=(b.minute-start).toFloat()/(c.end(t)-start)
+                    Box(contentAlignment=Alignment.Center){
+                        CircularProgressIndicator(progress={progress.coerceIn(0f,1f)},modifier=Modifier.size(42.dp),
+                            color=brand,strokeWidth=3.dp,trackColor=brand.copy(alpha=.15f))
+                        Glyph(Mark.Clock,tint=brand,size=21)
+                    }
+                }else Box(Modifier.size(42.dp).background(colors.primaryContainer,CircleShape),contentAlignment=Alignment.Center){
+                    Glyph(Mark.Calendar,tint=brand,size=21)
+                }
             }
-            if(live) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Text(title,Modifier.weight(1f),fontSize=15.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text(whenText+if(clock.active)" 下课" else " 上课",color=muted,fontSize=12.sp)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                val count=if(clock.remaining==0)"今日最后一堂" else "今日待上 ${clock.remaining} 堂"
+                Text(if(live && !compact)"$heading · $count" else heading,color=brand,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
+                Text(c.name,fontWeight=FontWeight.Bold,fontSize=17.sp,lineHeight=21.sp,maxLines=if(stack)1 else 2,overflow=TextOverflow.Ellipsis)
+                Text(desc,color=muted,fontSize=13.sp,lineHeight=17.sp,maxLines=if(compact && !stack)2 else 1,overflow=TextOverflow.Ellipsis)
+                if(stack && live)target()
             }
+            if(!stack || !live)target()
         }
     }
 }

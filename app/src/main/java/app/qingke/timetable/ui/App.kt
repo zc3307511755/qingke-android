@@ -20,6 +20,11 @@ import app.qingke.timetable.core.*
 import java.time.LocalDate
 
 import android.app.Activity
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.shadow
+import app.qingke.timetable.update.Phase
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -107,6 +112,7 @@ import kotlinx.coroutines.delay
             }
             is SchoolPage -> SchoolUi(b,page)
             is Scan -> ScanPage(b,page)
+            is MatchSheet -> MatchScreen(b,page)
             is Preview -> ImportPreview(b,page)
             is EditAgenda -> EventEditor(b,page)
             Section.NOTIFY -> Notifications(b,book)
@@ -123,27 +129,34 @@ import kotlinx.coroutines.delay
                         2 -> Profile(b,book)
                     }
                 }
+                if(b.details.isEmpty() && !b.chooseWeek)UpdateNotice(b)
                 Navigation(b)
             }
         }
     }
-    if(page==null && b.details.isEmpty() && !b.chooseWeek)UpdateNotice(b)
     if(b.details.isNotEmpty())LessonSheet(b,t)
     if(b.chooseWeek)WeekSheet(b,t,entries)
 }
 
 @Composable private fun Navigation(b:Board) {
-    HorizontalDivider(color=colors.outlineVariant,thickness=.6.dp)
-    Row(Modifier.fillMaxWidth().background(colors.surface).navigationBarsPadding().padding(vertical=6.dp)) {
-        val icons=listOf(Mark.Calendar,Mark.Grid,Mark.Me)
-        listOf("日程","课表","我的").forEachIndexed { i,label ->
-            val active=b.tab==i
-            val tint=if(active)brand else muted
-            Column(Modifier.weight(1f).clickable { b.tab=i }.padding(vertical=2.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                Box(Modifier.size(62.dp,32.dp).clip(CircleShape).background(if(active)colors.primaryContainer else Color.Transparent),
-                    contentAlignment=Alignment.Center) { Glyph(icons[i],tint=tint,size=22) }
-                Spacer(Modifier.height(2.dp))
-                Text(label,fontSize=12.sp,lineHeight=16.sp,color=tint,fontWeight=if(active)FontWeight.Bold else FontWeight.Medium)
+    Box(Modifier.fillMaxWidth().background(colors.background).padding(horizontal=14.dp,vertical=8.dp),contentAlignment=Alignment.Center){
+        Row(Modifier.widthIn(max=520.dp).fillMaxWidth().shadow(5.dp,CircleShape).background(colors.surface,CircleShape)
+            .selectableGroup().padding(5.dp)){
+            val icons=listOf(Mark.Calendar,Mark.Grid,Mark.Me)
+            listOf("日程","课表","我的").forEachIndexed { i,label ->
+                val active=b.tab==i
+                val tint=if(active)brand else muted
+                Row(Modifier.weight(1f).clip(CircleShape).background(if(active)colors.primaryContainer else Color.Transparent)
+                    .selectable(selected=active,role=Role.Tab,onClick={b.tab=i}).heightIn(min=48.dp).padding(4.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){
+                    Box{
+                        Glyph(icons[i],tint=tint,size=21)
+                        if(i==2 && b.updates.release!=null)
+                            Box(Modifier.align(Alignment.TopEnd).size(7.dp).background(colors.error,CircleShape))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(label,fontSize=14.sp,color=tint,fontWeight=if(active)FontWeight.Bold else FontWeight.Medium)
+                }
             }
         }
     }
@@ -162,35 +175,41 @@ import kotlinx.coroutines.delay
                 Glyph(Mark.Import,size=17)
                 Spacer(Modifier.width(5.dp))
                 Text(when(b.updates.phase){
-                    app.qingke.timetable.update.Phase.READY -> "继续安装"
-                    app.qingke.timetable.update.Phase.DOWNLOADING -> "下载中"
+                    Phase.READY -> "继续安装"
+                    Phase.DOWNLOADING -> "下载中"
                     else -> if(b.updates.release!=null)"有新版本" else "检查更新"
                 })
             }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(colors.primaryContainer)
-                .clickable { b.open(Section.TABLES) }.padding(20.dp)) {
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    Glyph(Mark.Layers,tint=colors.onPrimaryContainer)
-                    Text("  ${t.name}",Modifier.weight(1f),fontSize=20.sp,fontWeight=FontWeight.Bold,color=colors.onPrimaryContainer)
-                    Glyph(Mark.Right,tint=colors.onPrimaryContainer,size=18)
+            val week=t.week(b.today)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(colors.surface)
+                .clickable { b.open(Section.TABLES) }.padding(18.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(14.dp)){
+                Box(contentAlignment=Alignment.Center){
+                    CircularProgressIndicator(progress={week.coerceIn(0,t.weekCount).toFloat()/t.weekCount},
+                        modifier=Modifier.size(58.dp),color=brand,strokeWidth=5.dp,trackColor=colors.primaryContainer)
+                    if(week in 1..t.weekCount)Text(week.toString(),fontSize=20.sp,fontWeight=FontWeight.Bold,color=brand)
+                    else Glyph(Mark.Calendar,tint=brand)
                 }
-                Spacer(Modifier.height(10.dp))
-                Text("${t.startDate} 开学   ·   ${t.weekCount} 周   ·   ${t.courses.map { it.name }.distinct().size} 门课",
-                    color=colors.onPrimaryContainer,fontSize=14.sp)
+                Column(Modifier.weight(1f)){
+                    Text(t.name,fontSize=20.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                    val status=when{week<1 -> "${t.startDate} 开学";week>t.weekCount -> "学期已结束";else->"第 $week / ${t.weekCount} 周"}
+                    Hint("$status  ·  ${t.courses.map{it.name}.distinct().size} 门课")
+                }
+                Glyph(Mark.Right,tint=muted,size=16)
             }
             ProfileGroup {
-                Menu(Mark.Layers,"课表管理","新建、切换和管理学期"){ b.open(Section.TABLES) }
-                Menu(Mark.Calendar,"学期设置","开学日期、周数、每周首日"){ b.open(EditTerm(t)) }
+                Menu(Mark.Layers,"课表管理"){ b.open(Section.TABLES) }
+                Menu(Mark.Calendar,"学期设置","${t.startDate} 开学"){ b.open(EditTerm(t)) }
                 Menu(Mark.Clock,"作息时间","每天 ${t.periods.size} 节课"){ b.open(Section.TIMES) }
             }
             ProfileGroup {
-                Menu(Mark.Book,"课程管理","分组、编辑与批量删除"){b.open(Section.MANAGE)}
-                Menu(Mark.Swap,"调休与撤销","移动、互换或取消整天课程"){b.open(Change())}
-                Menu(Mark.Adjust,"课表外观","周末列、背景和课程卡片"){b.open(Section.STYLE)}
+                Menu(Mark.Book,"课程管理"){b.open(Section.MANAGE)}
+                Menu(Mark.Swap,"调休与撤销"){b.open(Change())}
+                Menu(Mark.Adjust,"课表外观"){b.open(Section.STYLE)}
             }
-            ProfileGroup {Menu(Mark.Alarm,"提醒与桌面组件","通知权限、提前时间和组件绑定"){b.open(Section.NOTIFY)}}
+            ProfileGroup {Menu(Mark.Alarm,"提醒与桌面组件",if(book.prefs.remind)"提前 ${book.prefs.advance} 分钟" else "课前提醒未开启"){b.open(Section.NOTIFY)}}
             ProfileGroup {
                 Menu(Mark.Import,"导入课程"){b.open(Section.IMPORT)}
                 Menu(Mark.Cloud,"云端 AI 设置","可选 · 使用自己的服务和密钥"){b.open(Section.CLOUD)}

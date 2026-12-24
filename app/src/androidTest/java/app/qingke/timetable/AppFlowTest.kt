@@ -85,6 +85,39 @@ class AppFlowTest {
         }
     }
 
+    @Test fun pasteRepairUndoAndCommit() {
+        check(BuildConfig.DEBUG)
+        val before=book()
+        val base=Term(name="粘贴验证",weekCount=4)
+        runBlocking { store.update { Book(listOf(base)) } }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                click(By.desc("导入课程"))
+                click("粘贴表格")
+                input(0,"课程,星期,节次,周次\n物理,一,1-2,\n测绘,三,3-4,2")
+                click("核对表格")
+                click("预览导入结果")
+                click("待修正 1")
+                click("补填 1 行周次")
+                click("单周")
+                click("应用到预览")
+                click("撤销修改")
+                assertTrue(book().active().courses.isEmpty())
+                click("补填 1 行周次")
+                click("单周")
+                click("应用到预览")
+                click("确认导入 2 个时段")
+                click("导入")
+                await { book().active().courses.size==2 }
+                val courses=book().active().courses
+                assertEquals(listOf(1,3),courses.single{it.name=="物理"}.weeks)
+                assertEquals(listOf(2),courses.single{it.name=="测绘"}.weeks)
+            }
+        } finally {
+            runBlocking { store.update { before } }
+        }
+    }
+
     @Test fun weekendAndHidden() {
         check(BuildConfig.DEBUG)
         val before=book()

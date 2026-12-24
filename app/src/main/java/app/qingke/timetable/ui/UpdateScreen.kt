@@ -38,13 +38,15 @@ import java.time.format.DateTimeFormatter
     if(!u.notice)return
     val info=u.release?:return
     LaunchedEffect(info.version){u.markSeen()}
-    AlertDialog(
-        onDismissRequest={u.notice=false},
-        title={Text("晴课 ${info.version} 可用")},
-        text={Text(info.message.ifBlank{"查看版本详情后决定是否下载。"},maxLines=6,overflow=TextOverflow.Ellipsis)},
-        dismissButton={TextButton(onClick={u.notice=false}){Text("稍后再说")}},
-        confirmButton={Button(onClick={u.notice=false;b.open(Section.UPDATES)}){Text("查看更新")}}
-    )
+    Row(Modifier.padding(horizontal=14.dp,vertical=3.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(colors.primaryContainer).clickable{u.notice=false;b.open(Section.UPDATES)}
+        .padding(start=14.dp),verticalAlignment=Alignment.CenterVertically){
+        Glyph(Mark.Import,tint=brand,size=20)
+        Text("晴课 ${info.version} 可用",Modifier.padding(horizontal=10.dp).weight(1f),
+            fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=colors.onPrimaryContainer)
+        Text("查看更新",color=brand,fontSize=14.sp)
+        Action(Mark.Close,"稍后再说",brand){u.notice=false}
+    }
 }
 
 @Composable fun UpdateScreen(b:Board){
@@ -76,7 +78,7 @@ import java.time.format.DateTimeFormatter
             }
             Text(when(phase){
                 Phase.IDLE -> "检查 GitHub 上的最新正式版"
-                Phase.CHECKING -> "正在检查更新…"
+                Phase.CHECKING -> "正在检查版本和安装包…"
                 Phase.CURRENT -> "已是最新版本"
                 Phase.AVAILABLE -> "发现新版本 ${info?.version}"
                 Phase.DOWNLOADING -> if(u.progress>=1f)"正在校验安装包…" else "正在下载  ${(u.progress*100).toInt()}%"
@@ -98,7 +100,10 @@ import java.time.format.DateTimeFormatter
             if(u.error.isNotEmpty())Hint(u.error,true)
             when(phase){
                 Phase.CHECKING,Phase.DOWNLOADING->{
-                    if(phase==Phase.DOWNLOADING)LinearProgressIndicator(progress={u.progress},modifier=Modifier.fillMaxWidth())
+                    if(phase==Phase.DOWNLOADING){
+                        LinearProgressIndicator(progress={u.progress},modifier=Modifier.fillMaxWidth())
+                        Hint("已下载 %.1f / %.1f MB".format(u.received/1048576.0,(info?.size?:0L)/1048576.0))
+                    }
                     else LinearProgressIndicator(Modifier.fillMaxWidth())
                     TextButton(onClick=u::cancel){Text("取消")}
                 }

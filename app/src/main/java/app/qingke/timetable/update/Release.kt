@@ -118,7 +118,8 @@ suspend fun latest():Release {
     }
     throw error?:IOException()
 }
-suspend fun writeChecked(info:Release,input:InputStream,output:OutputStream,progress:(Float)->Unit){
+suspend fun writeChecked(info:Release,input:InputStream,output:OutputStream,progress:(Float)->Unit)=streamChecked(info,input,output){progress(it.toFloat()/info.size)}
+private suspend fun streamChecked(info:Release,input:InputStream,output:OutputStream,progress:(Long)->Unit){
     val digest=MessageDigest.getInstance("SHA-256")
     val buf=ByteArray(65536)
     var total=0L
@@ -132,10 +133,10 @@ suspend fun writeChecked(info:Release,input:InputStream,output:OutputStream,prog
         digest.update(buf,0,n)
         output.write(buf,0,n)
         val value=(total*100/info.size).toInt()
-        if(value!=percent){percent=value;progress(value/100f)}
+        if(value!=percent){percent=value;progress(total)}
     }
     require(total==info.size && digest.digest().joinToString(""){"%02x".format(Locale.ROOT,it)}==info.hash)
 }
-suspend fun fetch(info:Release,file:File,progress:(Float)->Unit){
-    request(info.url){stream->file.outputStream().use{writeChecked(info,stream,it,progress)}}
+suspend fun fetch(info:Release,file:File,progress:(Long)->Unit){
+    request(info.url){stream->file.outputStream().use{streamChecked(info,stream,it,progress)}}
 }

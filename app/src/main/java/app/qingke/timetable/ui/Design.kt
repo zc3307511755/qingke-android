@@ -19,6 +19,10 @@ import androidx.compose.ui.unit.sp
 import app.qingke.timetable.core.*
 import java.time.LocalDate
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.ui.graphics.SolidColor
@@ -31,19 +35,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 
 private val light = lightColorScheme(
-    primary=Color(0xFF006C58),onPrimary=Color.White,primaryContainer=Color(0xFFD2F4E8),onPrimaryContainer=Color(0xFF005743),
+    primary=Color(0xFF006A58),onPrimary=Color.White,primaryContainer=Color(0xFFDCF5EB),onPrimaryContainer=Color(0xFF005743),
     secondary=Color(0xFF3E675E),secondaryContainer=Color(0xFFDCEFEA),onSecondaryContainer=Color(0xFF103B30),
-    background=Color(0xFFF4F7F6),onBackground=Color(0xFF132D33),surface=Color.White,onSurface=Color(0xFF142936),
-    surfaceVariant=Color(0xFFEEF3F2),onSurfaceVariant=Color(0xFF526773),outline=Color(0xFF73868D),
-    outlineVariant=Color(0xFFDFE7E8),surfaceContainer=Color(0xFFF3F7F6),surfaceContainerHigh=Color.White,
+    background=Color(0xFFF2F4F7),onBackground=Color(0xFF17232F),surface=Color.White,onSurface=Color(0xFF17232F),
+    surfaceVariant=Color(0xFFEEF1F4),onSurfaceVariant=Color(0xFF546374),outline=Color(0xFF73868D),
+    outlineVariant=Color(0xFFDFE5EA),surfaceContainer=Color(0xFFF3F7F6),surfaceContainerHigh=Color.White,
     surfaceContainerLow=Color(0xFFF1F7F5),surfaceTint=Color.Transparent,error=Color(0xFFAB3439))
 private val dark = darkColorScheme(
-    primary=Color(0xFF75DCBB),onPrimary=Color(0xFF05382C),primaryContainer=Color(0xFF184A3E),onPrimaryContainer=Color(0xFFAEF5D9),
+    primary=Color(0xFF70E1BD),onPrimary=Color(0xFF05382C),primaryContainer=Color(0xFF184A3E),onPrimaryContainer=Color(0xFFAEF5D9),
     secondary=Color(0xFFB3D5CC),secondaryContainer=Color(0xFF213F39),onSecondaryContainer=Color(0xFFC0EFDB),
-    background=Color(0xFF0D1519),onBackground=Color(0xFFE3EDEB),surface=Color(0xFF162226),onSurface=Color(0xFFE5F0EE),
-    surfaceVariant=Color(0xFF223136),onSurfaceVariant=Color(0xFFA7BCC1),outline=Color(0xFF82989C),
-    outlineVariant=Color(0xFF2D4044),surfaceContainer=Color(0xFF162226),surfaceContainerHigh=Color(0xFF1C2C32),
-    surfaceContainerLow=Color(0xFF142025),surfaceTint=Color.Transparent,error=Color(0xFFFFA4A4))
+    background=Color(0xFF0D1217),onBackground=Color(0xFFF2F6FA),surface=Color(0xFF192329),onSurface=Color(0xFFF2F6FA),
+    surfaceVariant=Color(0xFF223136),onSurfaceVariant=Color(0xFFB5C4CE),outline=Color(0xFF82989C),
+    outlineVariant=Color(0xFF2D4044),surfaceContainer=Color(0xFF192329),surfaceContainerHigh=Color(0xFF1C2C32),
+    surfaceContainerLow=Color(0xFF142025),surfaceTint=Color.Transparent,error=Color(0xFFFFB4AB))
 val colors:ColorScheme @Composable get()=MaterialTheme.colorScheme
 val muted:Color @Composable get()=colors.onSurfaceVariant
 val brand:Color @Composable get()=colors.primary
@@ -119,7 +123,7 @@ enum class Mark(val path:String) {
     Row(Modifier.fillMaxWidth().padding(start=if(back!=null)4.dp else 20.dp,end=6.dp).heightIn(min=64.dp),verticalAlignment=Alignment.CenterVertically) {
         if(back!=null)Action(Mark.Back,"返回",run=back)
         Column(Modifier.weight(1f).padding(vertical=10.dp)) {
-            Text(title,fontSize=if(back==null)25.sp else 20.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Text(title,fontSize=if(back==null)29.sp else 21.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
             if(sub.isNotBlank()) Text(sub,fontSize=13.sp,color=muted,maxLines=1,overflow=TextOverflow.Ellipsis)
         }
         actions()
@@ -129,7 +133,7 @@ enum class Mark(val path:String) {
 @Composable fun Form(title:String,back:()->Unit,save:(()->Unit)?=null,label:String="保存",body:@Composable ColumnScope.()->Unit) {
     Column(Modifier.fillMaxSize().background(colors.background)) {
         Header(title,back=back) {
-            if(save!=null)TextButton(onClick=save){ Text(label,fontWeight=FontWeight.Bold,fontSize=16.sp) }
+            if(save!=null)Button(onClick=save,contentPadding=PaddingValues(horizontal=16.dp,vertical=8.dp)){ Text(label,fontWeight=FontWeight.SemiBold,fontSize=15.sp) }
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(bottom=32.dp),
             verticalArrangement=Arrangement.spacedBy(14.dp),content=body)
@@ -143,12 +147,21 @@ enum class Mark(val path:String) {
     }
 }
 @Composable fun Hint(text:String,error:Boolean=false) {
-    Text(text,color=if(error)colors.error else muted,fontSize=13.sp,lineHeight=20.sp)
+    Text(text,color=if(error)colors.error else muted,fontSize=14.sp,lineHeight=21.sp)
 }
 @Composable fun Menu(mark:Mark,title:String,sub:String="",danger:Boolean=false,go:()->Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick=go).padding(horizontal=15.dp,vertical=10.dp).heightIn(min=35.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        Glyph(mark,tint=if(danger)colors.error else brand,size=21)
+        val tone=when{
+            danger -> colors.error
+            mark in listOf(Mark.Calendar,Mark.Cloud,Mark.School) -> if(LocalDim.current)Color(0xFF92CAFF) else Color(0xFF175BA9)
+            mark in listOf(Mark.Clock,Mark.Alarm,Mark.Swap) -> if(LocalDim.current)Color(0xFFFFBC85) else Color(0xFF984410)
+            mark in listOf(Mark.File,Mark.Image,Mark.Adjust) -> if(LocalDim.current)Color(0xFFCBBCFF) else Color(0xFF6746AF)
+            else -> brand
+        }
+        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(tone.copy(alpha=.1f)),contentAlignment=Alignment.Center){
+            Glyph(mark,tint=tone,size=20)
+        }
         Column(Modifier.weight(1f)) {
             Text(title,fontWeight=FontWeight.Medium,fontSize=16.sp,color=if(danger)colors.error else colors.onSurface)
             if(sub.isNotBlank())Text(sub,color=muted,fontSize=13.sp,lineHeight=19.sp)
@@ -162,7 +175,7 @@ enum class Mark(val path:String) {
         items.forEachIndexed { i,title ->
             val chosen=i==value
             Box(Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if(chosen)colors.surface else Color.Transparent)
-                .clickable { select(i) }.heightIn(min=38.dp).padding(3.dp),contentAlignment=Alignment.Center) {
+                .selectable(selected=chosen,role=Role.Tab){select(i)}.heightIn(min=44.dp).padding(3.dp),contentAlignment=Alignment.Center) {
                 Text(title,textAlign=TextAlign.Center,fontSize=14.sp,lineHeight=18.sp,color=if(chosen)brand else muted,
                     fontWeight=if(chosen)FontWeight.Bold else FontWeight.Normal)
             }
@@ -187,7 +200,7 @@ enum class Mark(val path:String) {
 }
 @Composable fun Chip(title:String,selected:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit) {
     Box(modifier.clip(RoundedCornerShape(12.dp)).background(if(selected)colors.primaryContainer else colors.surfaceVariant)
-        .clickable(onClick=onClick).heightIn(min=40.dp).padding(horizontal=11.dp,vertical=5.dp),contentAlignment=Alignment.Center) {
+        .semantics{this.selected=selected}.clickable(onClick=onClick).heightIn(min=44.dp).padding(horizontal=11.dp,vertical=5.dp),contentAlignment=Alignment.Center) {
         Text(title,color=if(selected)colors.onPrimaryContainer else colors.onSurface,fontSize=14.sp,fontWeight=FontWeight.Medium,textAlign=TextAlign.Center)
     }
 }
@@ -203,12 +216,16 @@ enum class Mark(val path:String) {
 
 @Composable fun DateField(title:String,date:LocalDate,change:(LocalDate)->Unit) {
     val context=LocalContext.current
-    Row(Modifier.fillMaxWidth().heightIn(min=46.dp).clickable {
+    val stack=androidx.compose.ui.platform.LocalDensity.current.fontScale>1.18f
+    Column(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable {
         DatePickerDialog(context,{_,y,m,d->change(LocalDate.of(y,m+1,d))},date.year,date.monthValue-1,date.dayOfMonth).show()
-    },verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        Text(title,Modifier.weight(1f),fontSize=15.sp)
-        Text("$date  ${dayName(date.dayOfWeek.value)}",color=brand,fontWeight=FontWeight.Medium)
-        Glyph(Mark.Calendar,tint=brand,size=19)
+    },verticalArrangement=Arrangement.Center) {
+        if(stack)Text(title,fontSize=15.sp)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            if(!stack)Text(title,Modifier.weight(1f),fontSize=15.sp)
+            Text("$date  ${dayName(date.dayOfWeek.value)}",if(stack)Modifier.weight(1f) else Modifier,color=brand,fontWeight=FontWeight.Medium)
+            Glyph(Mark.Calendar,tint=brand,size=19)
+        }
     }
 }
 

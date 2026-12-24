@@ -46,6 +46,8 @@ class Updates(private val app:Application,private val scope:CoroutineScope){
     var error by mutableStateOf("")
         private set
     var notice by mutableStateOf(false)
+    var received by mutableLongStateOf(0L)
+        private set
     var progress by mutableFloatStateOf(0f)
         private set
     var checked by mutableLongStateOf(settings.getLong("checked",0))
@@ -182,7 +184,7 @@ class Updates(private val app:Application,private val scope:CoroutineScope){
         val info=release?:return
         if(phase==Phase.DOWNLOADING || phase==Phase.CHECKING)return
         val number=++generation
-        notice=false;progress=0f;phase=Phase.DOWNLOADING;error=""
+        notice=false;received=0L;progress=0f;phase=Phase.DOWNLOADING;error=""
         job=scope.launch {
             val file=File(dir,"${UUID.randomUUID()}.apk")
             try{
@@ -190,7 +192,7 @@ class Updates(private val app:Application,private val scope:CoroutineScope){
                     dir.mkdirs()
                     dir.listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>86400000}?.forEach{it.delete()}
                     val task=currentCoroutineContext()
-                    fetch(info,file){p->if(task.isActive)progress=p}
+                    fetch(info,file){bytes->if(task.isActive){received=bytes;progress=bytes.toFloat()/info.size}}
                     ensureActive()
                     verifyInstaller(app,file,info.version)
                 }
