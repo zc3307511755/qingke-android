@@ -84,9 +84,11 @@ class Store private constructor(context:Context) {
     private val value=MutableStateFlow<Book?>(null)
     val state=value.asStateFlow()
 
+    private val newBook=java.util.concurrent.atomic.AtomicBoolean(false)
+    fun takeFirstRun()=newBook.getAndSet(false)
     private suspend fun loadLocked():Book {
         value.value?.let { return it }
-        val book=db.readBook() ?: Book().also { db.writeBook(it) }
+        val book=db.readBook() ?: Book().also { db.writeBook(it);newBook.set(true) }
         value.value=book
         return book
     }

@@ -159,7 +159,8 @@ data class Preferences(
     val remind: Boolean = false,
     val countdown: Boolean = false,
     val advance: Int = 20,
-    val muteDates: List<String> = emptyList()
+    val muteDates: List<String> = emptyList(),
+    val endReminder: Boolean = false
 )
 data class Book(
     val terms: List<Term> = listOf(Term()),

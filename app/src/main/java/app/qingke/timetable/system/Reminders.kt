@@ -3,6 +3,7 @@ package app.qingke.timetable.system
 import android.app.*
 import android.content.*
 import android.os.Build
+import androidx.core.content.edit
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.qingke.timetable.MainActivity
@@ -25,7 +26,7 @@ class ReminderReceiver:BroadcastReceiver(){
     override fun onReceive(context:Context,intent:Intent){
         if(intent.action !in setOf(null,Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_DATE_CHANGED,
-            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED","qingke.rollover"))return
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED","qingke.rollover","android.app.action.NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED"))return
         val result=goAsync()
         scope.launch {
             try { refresh(context,intent.getLongExtra("due",0L)) }
@@ -52,16 +53,32 @@ class ReminderReceiver:BroadcastReceiver(){
                 // Repeat-event lookup needs its original time range; a wider course window must not hide the next agenda entry.
                 val rows=book.alerts(LocalDateTime.ofInstant(Instant.ofEpochMilli(if(valid)due else now),zone))
                 val live=if(enabled)book.copy(agenda=emptyList()).alerts(LocalDateTime.ofInstant(Instant.ofEpochMilli(baseline),zone))
-                    .filter{it.millis()<=now && it.starts!!.atZone(zone).toInstant().toEpochMilli()>now} else emptyList()
+                    .filter{!it.finish && it.millis()<=now && it.starts!!.atZone(zone).toInstant().toEpochMilli()>now} else emptyList()
                 val nm=ctx.getSystemService(NotificationManager::class.java)
                 val old=nm.activeNotifications.filter{it.tag?.startsWith("live:")==true}.associateBy{it.tag}
-                val wanted=live.mapTo(hashSetOf()){ "live:"+it.key }
+                val allowed=ctx.notificationsOK()
+                val table=book.active()
+                LessonNotice.reconcile(ctx,book,allowed,now)
+                val wanted=if(allowed)live.mapTo(hashSetOf()){ "live:"+it.key } else emptySet()
+                // A posted, ordinary alert may outlive a subsequent edit or cancellation.
+                val shown=nm.activeNotifications.filter{it.tag?.let{key->key.startsWith("c-") || key.startsWith("end-")}==true}
+                if(shown.isNotEmpty()){
+                    val recent=book.copy(agenda=emptyList()).alerts(LocalDateTime.ofInstant(Instant.ofEpochMilli(now-2*86400000L),zone))
+                        .filter{it.millis()<=now}.associateBy{it.key}
+                    shown.forEach{n->
+                        val row=recent[n.tag]
+                        if(!allowed || row==null || (!row.finish && enabled) || row.message!=n.notification.extras.getString(Notification.EXTRA_TEXT)
+                            || row.title!=n.notification.extras.getString(Notification.EXTRA_TITLE)
+                            || row.millis()!=n.notification.`when`)nm.cancel(n.tag,n.id)
+                    }
+                }
                 old.forEach{(tag,n)->if(tag !in wanted)nm.cancel(tag,n.id)}
-                if((valid || live.isNotEmpty()) && ctx.notificationsOK()) {
+                if((valid || live.isNotEmpty()) && allowed) {
                     nm.createNotificationChannel(NotificationChannel("lessons","课前与日程提醒",NotificationManager.IMPORTANCE_HIGH))
                     live.forEach { alert->
                         val target=alert.starts!!.atZone(zone).toInstant().toEpochMilli()
                         val tag="live:"+alert.key
+                        if(storage.getString("dismiss:$tag",null)==target.toString())return@forEach
                         val prior=old[tag]?.notification
                         if(prior?.`when`==target && prior.extras.getString(Notification.EXTRA_TITLE)==alert.title &&
                             prior.extras.getString(Notification.EXTRA_TEXT)==alert.message)return@forEach
@@ -74,12 +91,23 @@ class ReminderReceiver:BroadcastReceiver(){
                         val safe=builder().setContentTitle("晴课 · 距上课").setContentText("解锁查看课程信息").build()
                         val countdown=builder().setContentTitle(alert.title).setContentText(alert.message)
                             .setSubText("距上课").setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                            .setPublicVersion(safe).setContentIntent(openApp(ctx,key,1))
+                            .setPublicVersion(safe).setContentIntent(LessonNotice.open(ctx,table,alert.lesson!!))
+                            .setStyle(NotificationCompat.BigTextStyle().bigText(LessonNotice.description(table,alert.lesson)))
+                            .setDeleteIntent(LessonNotice.dismiss(ctx,tag,target))
                             .setSilent(!valid || alert.millis()<due).build()
                         runCatching{nm.notify(tag,key,countdown)}
                     }
-                    rows.filter { valid && (!enabled || it.event) && it.millis() in due..now }.forEach { alert->
+                    rows.filter { valid && (!enabled || it.event || it.finish) && it.millis() in due..now }.forEach { alert->
                         val key=alert.key.hashCode()
+                        if(alert.lesson!=null){
+                            val end=alert.lesson.end(table).atZone(zone).toInstant().toEpochMilli()
+                            if(!alert.finish && now>=end || alert.finish && now-alert.millis()>600000L)return@forEach
+                            val posted="posted:${alert.key}"
+                            if(storage.getLong(posted,0)==alert.millis())return@forEach
+                            val note=LessonNotice.standard(ctx,table,alert,now,end)
+                            runCatching{nm.notify(alert.key,key,note)}.onSuccess{storage.edit{putLong(posted,alert.millis())}}
+                            return@forEach
+                        }
                         val notification=NotificationCompat.Builder(ctx,"lessons")
                             .setContentTitle(alert.title).setContentText(alert.message)
                             .setSmallIcon(app.qingke.timetable.R.drawable.ic_notification)
@@ -88,11 +116,17 @@ class ReminderReceiver:BroadcastReceiver(){
                         runCatching { nm.notify(alert.key,key,notification) }
                     }
                 }
+                val prune=storage.edit()
+                storage.all.forEach{(k,value)->
+                    if((k.startsWith("dismiss:")||k.startsWith("posted:")) &&
+                        (value.toString().toLongOrNull()?:0)<now-2*86400000L)prune.remove(k)
+                }
+                prune.apply()
                 val next=rows.firstOrNull{it.millis()>now}?.millis() ?: 0L
                 val pending=PendingIntent.getBroadcast(ctx,12,Intent(ctx,ReminderReceiver::class.java).putExtra("due",next),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 manager.cancel(pending)
-                storage.edit().putLong("due",next).commit()
+                storage.edit().putLong("due",next).putLong("refreshed",now).commit()
                 if(next>0) {
                     try {
                         if(ctx.exactOK())manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,pending)

@@ -70,7 +70,8 @@ import java.time.LocalDate
         if(invalid!=null) { b.say("「${invalid.name}」超出新学期周数，请先调整课程");return }
         if(shiftRisk) { b.say("更改开学周之前，请先撤销原学期的调课记录");return }
         b.commit("学期已保存",{
-            if(page.fresh || book.active().id==target.id)b.home(target)
+            if(b.pages.getOrNull(b.pages.lastIndex-1)==Section.WELCOME){ b.goWeek(target,target.week(b.today));b.back() }
+            else if(page.fresh || book.active().id==target.id)b.home(target)
             else b.back()
         }) { if(page.fresh)it.addTerm(target) else it.withTerm(target) }
     }

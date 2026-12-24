@@ -110,7 +110,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
             }
         }
         if(t.courses.isEmpty()){
-            if(short)TextButton(onClick=b::example){Text("体验示例课表")} else Welcome(b,t)
+            if(short)TextButton(onClick={b.open(Section.WELCOME)}){Text("新学期引导")} else Welcome(b,t)
         }else if(current !in 1..t.weekCount){
             Text(if(current<1)"${t.startDate} 开学" else "本学期已结束",
                 Modifier.padding(start=6.dp,bottom=4.dp),fontSize=13.sp,color=muted)
@@ -207,7 +207,10 @@ import androidx.compose.ui.platform.LocalWindowInfo
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
             Glyph(Mark.Calendar,tint=brand,size=30)
             Column(Modifier.weight(1f)){
-                Text("开始新学期",fontSize=20.sp,fontWeight=FontWeight.Bold)
+                Row(Modifier.clickable{b.open(Section.WELCOME)}.heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically){
+                        Text("新学期引导",fontSize=20.sp,fontWeight=FontWeight.Bold)
+                        Spacer(Modifier.width(6.dp));Glyph(Mark.Right,size=18)
+                    }
                 Row(Modifier.clickable{b.open(EditTerm(t))}.padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
                     Text("${t.startDate} 开学  ·  ${t.weekCount} 周",Modifier.weight(1f,fill=false),fontSize=13.sp,color=muted)
                     Spacer(Modifier.width(6.dp));Glyph(Mark.Edit,tint=muted,size=16)
@@ -215,8 +218,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
             }
         }
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Button(onClick={b.open(EditCourse(t.newCourse()))},modifier=Modifier.weight(1f),
-                contentPadding=PaddingValues(6.dp)){Text("添加第一门课",textAlign=TextAlign.Center)}
+            Button(onClick={b.open(Section.WELCOME)},modifier=Modifier.weight(1f),
+                contentPadding=PaddingValues(6.dp)){Text("设置作息与导入",textAlign=TextAlign.Center)}
             TextButton(onClick=b::example,modifier=Modifier.weight(1f),
                 contentPadding=PaddingValues(4.dp)){Text("体验示例课表",textAlign=TextAlign.Center)}
         }

@@ -7,4 +7,6 @@
         <item name="android:windowBackground">#151513</item>
         <item name="android:navigationBarColor">#151513</item>
     </style>
+    <color name="icon_bg">#151513</color>
+    <color name="launch_paper">#151513</color>
 </resources>

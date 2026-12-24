@@ -176,10 +176,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                 Chip("允许精确闹钟"){runCatching{ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,android.net.Uri.parse("package:"+ctx.packageName)))}.onFailure{b.say("请在系统特殊应用权限中开启")}}
             } else Hint("系统允许精确提醒。请保持应用后台可运行。")
         }
+        ReminderDiagnostics(b,book,granted,exact)
         Panel("当前课表"){
             Toggle("课前提醒",p.remind,book.active().name){p=p.copy(remind=it)}
             Field("提前分钟（0–1440）",minutes,number=true){minutes=it.take(4)}
             if(p.remind){
+                Toggle("下课提醒",p.endReminder,"按实际结束时间提醒，和课前提醒共用免打扰日期。"){p=p.copy(endReminder=it)}
                 Toggle("锁屏倒计时",p.countdown,"课前通知显示距上课时间，开课后自动消失。锁屏内容受系统隐私设置控制。"){p=p.copy(countdown=it)}
                 if(p.countdown && minutes.toIntOrNull()==0)Hint("提前时间为 0 时只发送普通提醒。",true)
             }

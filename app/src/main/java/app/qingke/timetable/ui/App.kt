@@ -36,7 +36,7 @@ import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.delay
 
 
-@Composable fun App(board:Board) {
+@Composable fun App(board:Board,animateStart:Boolean=false) {
     val book by board.data.collectAsStateWithLifecycle()
     val dim=when(book?.prefs?.dark){1->false;2->true;else->isSystemInDarkTheme()}
     val view=LocalView.current
@@ -61,12 +61,13 @@ import kotlinx.coroutines.delay
     }
     QingTheme(dim) {
         Surface(Modifier.fillMaxSize()) {
+            var started by remember { mutableStateOf(!animateStart || !android.animation.ValueAnimator.areAnimatorsEnabled()) }
             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(),contentAlignment=Alignment.TopCenter) {
                 val state=book
                 if(!board.loaded || state==null) {
                     val error=board.problem
-                    if(error==null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    else Column(Modifier.padding(24.dp).align(Alignment.Center)) {
+                    if(error==null && started) CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    else if(error!=null)Column(Modifier.padding(24.dp).align(Alignment.Center)) {
                         Text(error)
                         Button(onClick=board::load){Text("重试")}
                     }
@@ -80,6 +81,7 @@ import kotlinx.coroutines.delay
                     if(board.busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
                 }
             }
+            if(!started && board.problem==null)InkArrival(board.loaded){started=true}
         }
     }
 }
@@ -93,6 +95,7 @@ import kotlinx.coroutines.delay
         when(page) {
             is EditCourse -> CourseEditor(b,t,page)
             is EditTerm -> TermEditor(b,book,page)
+            Section.WELCOME -> FirstTerm(b,t)
             Section.UPDATES -> UpdateScreen(b)
             Section.CLOUD -> CloudConfig(b)
             Section.FILES -> FilesPage(b,book)

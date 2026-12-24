@@ -25,15 +25,17 @@ class MainActivity:ComponentActivity() {
             return
         }
         if(!i.hasExtra("tab"))return
+        board.pendingLesson=i.getStringExtra("lesson").orEmpty()
         board.pendingTerm=i.getStringExtra("term").orEmpty()
         board.pending=i.getIntExtra("tab",1).coerceIn(0,2)
         if(board.loaded)board.route()
     }
     private val board:Board by viewModels()
     override fun onCreate(savedInstanceState:Bundle?) {
+        setTheme(R.style.AppTheme)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if(savedInstanceState==null) route(intent)
-        setContent { App(board) }
+        setContent { App(board,savedInstanceState==null && intent.action==android.content.Intent.ACTION_MAIN) }
     }
 }

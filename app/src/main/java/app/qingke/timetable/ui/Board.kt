@@ -20,7 +20,7 @@ class EditCourse(val course:Course,val original:Course?=null):Page
 class EditTerm(val data:Term,val fresh:Boolean=false):Page
 class EditAgenda(val item:Agenda,val fresh:Boolean=false):Page
 class Change(val lesson:Lesson?=null):Page
-enum class Section:Page { UPDATES, CLOUD, FILES, IMPORT, NOTIFY, MANAGE, STYLE, TIMES, TABLES }
+enum class Section:Page { WELCOME, UPDATES, CLOUD, FILES, IMPORT, NOTIFY, MANAGE, STYLE, TIMES, TABLES }
 class PaperDraft(val term:Term) {
     var style by mutableStateOf(term.style)
     var image by mutableStateOf<Bitmap?>(null)
@@ -142,8 +142,11 @@ class Board(application:Application):AndroidViewModel(application) {
 
     var pending:Int? by mutableStateOf(null)
     var pendingTerm=""
+    var pendingLesson=""
     fun route(){
         val tabId=pending?:return
+        val lessonKey=pendingLesson
+        pendingLesson=""
         pending=null
         paper=null
         val book=data.value?:return
@@ -158,7 +161,14 @@ class Board(application:Application):AndroidViewModel(application) {
         val requested=book.terms.find {it.id==pendingTerm}
         pendingTerm=""
         goWeek(book.active(),book.active().week(today))
-        if(requested!=null && requested.id!=book.prefs.current){
+        if(lessonKey.isNotEmpty() && requested?.id==book.active().id){
+            val match=book.active().lessons().find{it.key==lessonKey}
+            if(match!=null){
+                date=match.date
+                goWeek(book.active(),book.active().week(match.date))
+                details=listOf(match)
+            }else say("该课程已取消或调整")
+        }else if(requested!=null && requested.id!=book.prefs.current){
             open(WidgetView(requested.id,tabId==1))
         }
     }
@@ -174,6 +184,7 @@ class Board(application:Application):AndroidViewModel(application) {
             try {
                 val book=store.load()
                 home(book.active())
+                if(store.takeFirstRun() && pending==null && book.terms.size==1 && book.active().courses.isEmpty())open(Section.WELCOME)
                 loaded=true;route()
             } catch(e:Exception) {
                 if(e is CancellationException)throw e

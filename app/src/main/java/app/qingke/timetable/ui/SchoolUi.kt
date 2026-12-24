@@ -35,6 +35,7 @@ class SchoolPage(val t:Term):Page
     val ctx=LocalContext.current
     var vendor by remember { mutableStateOf(Campus.ZF) }
     var url by remember{mutableStateOf(vendor.address)}
+    var query by remember{mutableStateOf("")}
     var opened by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
@@ -42,10 +43,13 @@ class SchoolPage(val t:Term):Page
     fun parse(read:()->List<GridTable>){
         if(busy)return
         busy=true
+        val system=vendor
+        error=""
         scope.launch{
-            runCatching{withContext(Dispatchers.IO){schoolDrafts(page.t,vendor,read())}}.onSuccess{
+            runCatching{withContext(Dispatchers.IO){schoolDrafts(page.t,system,read())}}.onSuccess{
+                if(!isActive)return@launch
                 opened=false
-                b.open(Preview(page.t,it,vendor.title))
+                b.open(Preview(page.t,it,system.title))
             }.onFailure{error="无法识别完整学期课表。请核对登录状态、星期列及周次，或返回改用截图和 CSV。"}
             busy=false
         }
@@ -59,21 +63,43 @@ class SchoolPage(val t:Term):Page
         return
     }
     Form("教务系统",b::back){
-        Panel("选择系统"){
-            Options(Campus.entries.map{it.title},vendor.ordinal){ vendor=Campus.entries[it];url=vendor.address;error="" }
-            Text("参考入口 · ${vendor.school}",fontWeight=FontWeight.Medium)
-            Hint("尚未完成真实学校登录验证。其他学校可改填官方 HTTPS 教育网地址。请核对学校、域名和校方规定。")
+        Panel("查找学校"){
+            Field("校名、简称或域名",query){query=it.take(80)}
+            Options(Campus.entries.map{it.title},vendor.ordinal){
+                vendor=Campus.entries[it];query="";url=vendor.address;error=""
+            }
+            val matches=remember(query,vendor){searchSchools(query,vendor)}
+            if(matches.isEmpty())Hint("暂无匹配学校。请先选择教务类型，再填写学校公布的网址。")
+            else if(query.isNotBlank())Hint("点选学校后核对登录入口。")
+            matches.forEach{school->
+                Row(Modifier.fillMaxWidth().clickable{
+                    vendor=school.system;url=school.url;query=school.name;error=""
+                }.heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){
+                        Text(school.name,fontWeight=FontWeight.SemiBold)
+                        Hint("${school.system.title} · ${school.host}")
+                    }
+                    if(school.url==url && school.system==vendor)Glyph(Mark.Check,"已选择",brand)
+                }
+            }
+            if(query.isNotEmpty())TextButton(onClick={query=""}){Text("清除搜索")}
+        }
+        Panel("登录入口"){
+            val chosen=schools.firstOrNull{it.url==url && it.system==vendor}
+            Text("${chosen?.name?:"自填地址"} · ${vendor.title}",fontWeight=FontWeight.Medium)
+            Hint("请核对下方学校和域名，仅在学校允许时登录。已收录的公开入口尚未完成账号实测，部分需校园网。")
             Field("教务网址",url){url=it.trim()}
             Button(onClick={
                 runCatching{schoolUrl(url)}.onSuccess{opened=true;error=""}.onFailure{error="请填写学校官方 https:// 地址，域名需以 .edu.cn 结尾。"}
-            },modifier=Modifier.fillMaxWidth()){Text("进入学校网站")}
+            },enabled=!busy && (query.isBlank() || chosen==null || chosen.name==query),modifier=Modifier.fillMaxWidth()){Text("进入学校网站")}
+            if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(error!="")Hint(error,true)
         }
         Panel("操作说明"){
             Hint("在校方页面自行登录，选择学年和学期，打开完整个人周课表。点击「读取课表」仅提取当前同域页面中可见的星期表格。学校网页可能使用本机 WebView 登录存储，使用结束请在校方页面退出。晴课不读取密码。")
             Menu(Mark.File,"打开本地 HTML 课表","仅解析已保存的静态表格，不执行网页脚本"){html.launch(arrayOf("*/*"))}
             ImageEntry(b,page.t)
-            Menu(Mark.Back,"返回 CSV 导入"){b.back()}
+            Menu(Mark.Back,"Excel、CSV 或粘贴表格"){if(b.pages.getOrNull(b.pages.lastIndex-1)==Section.IMPORT)b.back() else b.open(Section.IMPORT)}
         }
     }
 }
@@ -87,9 +113,15 @@ private val visibleGrid="""
  for(const table of Array.from(doc.querySelectorAll('table')).slice(0,60)){
  if(!table.offsetWidth || table.querySelector('table, input,textarea,select,button,[contenteditable]'))continue;
  const head=Array.from(table.rows).slice(0,6).map(r=>r.innerText).join(' ');
- if((head.match(/(?:星期|周|礼拜)[一二三四五六日天]/g)||[]).length<3)continue;
+ if((head.match(/(?:星期|周|礼拜)\s*[一二三四五六日天1-7]/g)||[]).length<3 &&
+    !(/课程名/.test(head)&&/星期|周几/.test(head)&&/节次/.test(head)))continue;
+ const extract=c=>{
+   if(!c.offsetWidth)return '';
+   const blocks=Array.from(c.querySelectorAll('.kbcontent,.timetable_con,.kbcon')).filter(el=>el.offsetWidth&&el.innerText.trim());
+   return (blocks.length>1?blocks.map(el=>el.innerText).join('\n-----\n'):c.innerText).slice(0,1200);
+ };
  const rows=Array.from(table.rows).slice(0,120).filter(r=>r.offsetHeight).map(r=>
- Array.from(r.cells).slice(0,15).map(c=>({text:c.offsetWidth?c.innerText.slice(0,1200):'',span:c.colSpan,height:c.rowSpan})));
+ Array.from(r.cells).slice(0,15).map(c=>({text:extract(c),span:c.colSpan,height:c.rowSpan})));
  output.push(rows);
  if(output.length>=5) break;
  }

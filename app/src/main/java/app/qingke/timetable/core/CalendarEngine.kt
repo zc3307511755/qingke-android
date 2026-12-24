@@ -61,7 +61,8 @@ fun Term.visibleDays(week: Int, items: List<Lesson>, expanded: Boolean=false): L
     }
 }
 
-data class Alert(val key: String, val at: LocalDateTime, val title: String, val message: String, val event: Boolean=false, val starts:LocalDateTime?=null) {
+data class Alert(val key: String, val at: LocalDateTime, val title: String, val message: String, val event: Boolean=false, val starts:LocalDateTime?=null,
+                 val lesson:Lesson?=null,val finish:Boolean=false) {
     fun millis(zone: ZoneId = ZoneId.systemDefault()) = at.atZone(zone).toInstant().toEpochMilli()
 }
 
@@ -72,9 +73,12 @@ fun Book.alerts(now: LocalDateTime): List<Alert> {
     if(prefs.remind) for (row in table.lessons()) {
         if (row.date.toString() in prefs.muteDates) continue
         val at=row.start(table).minusMinutes(prefs.advance.toLong())
-        if (at<now) continue
+        val end=row.end(table)
+        if(at<now && (!prefs.endReminder || end<now))continue
         val info=listOf(row.course.timeRange(table),row.course.room,row.course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
-        out+=Alert("c-${table.id}-${row.key}",at,row.course.name,info,starts=row.start(table))
+        if(at>=now)out+=Alert("c-${table.id}-${row.key}",at,row.course.name,info,starts=row.start(table),lesson=row)
+        if(prefs.endReminder && end>=now)out+=Alert("end-${table.id}-${row.key}",end,"下课 · ${row.course.name}",info,
+            starts=row.start(table),lesson=row,finish=true)
     }
     for (a in agenda) if (a.advance >= 0) {
         val base=a.date.asDate()

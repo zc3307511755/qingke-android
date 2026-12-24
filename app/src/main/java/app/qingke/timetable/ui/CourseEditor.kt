@@ -183,6 +183,7 @@ import app.qingke.timetable.data.json
                         Action(Mark.Delete,"删除课程",colors.error){ remove=original }
                     }
                     Text("${lesson.date.pretty()}  ·  ${c.periodText()}  ·  ${c.timeRange(t)}",fontSize=15.sp)
+                    if(lesson.date==b.today && lesson.course.end(t)>b.minute && t.style.showCountdown)LessonTracking(b,t,lesson)
                     if(lesson.moved)Text("已调课 · 原第 ${lesson.sourceWeek} 周 ${dayName(original.weekday)}",color=brand,fontSize=14.sp)
                     val where=listOf(c.room,c.teacher,c.category,c.credit.takeIf { it.isNotBlank() }?.plus(" 学分").orEmpty()).filter { it.isNotBlank() }
                     if(where.isNotEmpty())Text(where.joinToString("  ·  "),fontSize=16.sp)
