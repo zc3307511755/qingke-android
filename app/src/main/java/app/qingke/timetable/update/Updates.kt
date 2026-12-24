@@ -59,6 +59,9 @@ class Updates(private val app:Application,private val scope:CoroutineScope){
 
     private var initialized=false
 
+    fun nextCheck(now:Long)=nextAutoCheck(now,checked,settings.getLong("attempt",0))
+    var skipped by mutableStateOf(settings.getString("skip","").orEmpty())
+        private set
     fun enableBackground(enabled:Boolean){
         if(enabled && !automatic)return
         background=configureJob(app,enabled) && enabled
@@ -135,7 +138,7 @@ class Updates(private val app:Application,private val scope:CoroutineScope){
         automatic=enabled
         settings.edit { putBoolean("auto",enabled) }
         if(!enabled && phase==Phase.CHECKING && !manual)cancel()
-        if(!enabled){notice=false;enableBackground(false)}
+        if(!enabled){notice=false;enableBackground(false)} else if(phase!=Phase.READY)check()
     }
     fun check(user:Boolean=false){
         if(phase==Phase.DOWNLOADING)return
@@ -171,8 +174,14 @@ class Updates(private val app:Application,private val scope:CoroutineScope){
     }
     fun skip(){
         markSeen()
-        settings.edit { putString("skip",release?.version) }
+        skipped=release?.version.orEmpty()
+        settings.edit { putString("skip",skipped) }
         notice=false
+    }
+    fun undoSkip(){
+        if(skipped!=release?.version)return
+        skipped=""
+        settings.edit { remove("skip");remove("notified");remove("shown") }
     }
     fun cancel(){
         ++generation

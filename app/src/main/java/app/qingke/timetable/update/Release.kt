@@ -17,8 +17,13 @@ private const val DAY=86_400_000L
 fun checkDue(now:Long,previous:Long)=previous<=0L || now<previous || now-previous>=DAY
 
 // An unsuccessful attempt should not suppress checks for a full day.
-fun autoDue(now:Long,success:Long,attempt:Long)=checkDue(now,success) &&
-    (attempt<=success || now<attempt || now-attempt>=30*60000L)
+fun nextAutoCheck(now:Long,success:Long,attempt:Long):Long {
+    val daily=if(checkDue(now,success))now else success+DAY
+    val retry=if(attempt>success && attempt<=now)attempt+30*60000L else now
+    return maxOf(now,daily,retry)
+}
+fun autoDue(now:Long,success:Long,attempt:Long)=nextAutoCheck(now,success,attempt)<=now
+
 fun Release.manifest():String=json.toJson(JsonObject().apply{
     addProperty("version",version)
     addProperty("notes",message)

@@ -27,8 +27,8 @@ fun standardTimes() = listOf(490, 540, 605, 655, 840, 890, 955, 1005, 1140, 1190
 data class Style(
     val palette: Int = 0,
     val cellHeight: Int = 57,
-    val font: Int = 13,
-    val radius: Int = 10,
+    val font: Int = 14,
+    val radius: Int = 12,
     val line: Boolean = true,
     val showTime: Boolean = true,
     val showTeacher: Boolean = false,
@@ -37,10 +37,11 @@ data class Style(
     val sat: Int = 0, // 0 自动 1 显示 2 隐藏
     val sun: Int = 0,
     val wallpaper: String = "",
-    val opacity: Int = 95,
+    val opacity: Int = 88,
     val showCountdown: Boolean = true,
     val nowLine: Boolean = true,
-    val dimPast: Boolean = true
+    val dimPast: Boolean = true,
+    val paper: Paper = Paper()
 )
 
 data class Course(
@@ -191,6 +192,7 @@ fun Book.checked(): Book {
         require(t.periods.size in 1..60 && t.periods.all { it.start in 0..1438 && it.end in (it.start+1)..1439 } &&
             t.periods.zipWithNext().all { it.first.end<=it.second.start }) { "请按先后顺序设置每一节，时间不能重叠" }
         with(t.style) {
+            require(paper.valid()) { "背景设置无效" }
             require(palette in 0..3 && cellHeight in 32..128 && font in 10..20 && radius in 0..32 &&
                 sat in 0..2 && sun in 0..2 && opacity in 35..100 && wallpaper.matches(Regex("[a-zA-Z0-9_-]{0,80}"))) { "外观设置无效" }
         }

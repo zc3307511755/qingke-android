@@ -35,19 +35,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 
 private val light = lightColorScheme(
-    primary=Color(0xFF006A58),onPrimary=Color.White,primaryContainer=Color(0xFFDCF5EB),onPrimaryContainer=Color(0xFF005743),
-    secondary=Color(0xFF3E675E),secondaryContainer=Color(0xFFDCEFEA),onSecondaryContainer=Color(0xFF103B30),
-    background=Color(0xFFF2F4F7),onBackground=Color(0xFF17232F),surface=Color.White,onSurface=Color(0xFF17232F),
-    surfaceVariant=Color(0xFFEEF1F4),onSurfaceVariant=Color(0xFF546374),outline=Color(0xFF73868D),
-    outlineVariant=Color(0xFFDFE5EA),surfaceContainer=Color(0xFFF3F7F6),surfaceContainerHigh=Color.White,
-    surfaceContainerLow=Color(0xFFF1F7F5),surfaceTint=Color.Transparent,error=Color(0xFFAB3439))
+    primary=Color(0xFF191917),onPrimary=Color.White,primaryContainer=Color(0xFFE6E5DF),onPrimaryContainer=Color(0xFF171714),
+    secondary=Color(0xFF575751),secondaryContainer=Color(0xFFE7E6E0),onSecondaryContainer=Color(0xFF1A1A18),
+    background=Color(0xFFF8F7F3),onBackground=Color(0xFF191918),surface=Color(0xFFFFFEFB),onSurface=Color(0xFF191918),
+    surfaceVariant=Color(0xFFECEBE6),onSurfaceVariant=Color(0xFF5F5F58),outline=Color(0xFF78786E),
+    outlineVariant=Color(0xFFDDDBD3),surfaceContainer=Color(0xFFF2F1EC),surfaceContainerHigh=Color.White,
+    surfaceContainerLow=Color(0xFFF7F6F1),surfaceContainerHighest=Color(0xFFE4E3DC),inverseSurface=Color(0xFF21211F),inverseOnSurface=Color.White,
+    inversePrimary=Color(0xFFFFE0A1),surfaceTint=Color.Transparent,error=Color(0xFFA12B2D))
 private val dark = darkColorScheme(
-    primary=Color(0xFF70E1BD),onPrimary=Color(0xFF05382C),primaryContainer=Color(0xFF184A3E),onPrimaryContainer=Color(0xFFAEF5D9),
-    secondary=Color(0xFFB3D5CC),secondaryContainer=Color(0xFF213F39),onSecondaryContainer=Color(0xFFC0EFDB),
-    background=Color(0xFF0D1217),onBackground=Color(0xFFF2F6FA),surface=Color(0xFF192329),onSurface=Color(0xFFF2F6FA),
-    surfaceVariant=Color(0xFF223136),onSurfaceVariant=Color(0xFFB5C4CE),outline=Color(0xFF82989C),
-    outlineVariant=Color(0xFF2D4044),surfaceContainer=Color(0xFF192329),surfaceContainerHigh=Color(0xFF1C2C32),
-    surfaceContainerLow=Color(0xFF142025),surfaceTint=Color.Transparent,error=Color(0xFFFFB4AB))
+    primary=Color(0xFFF7F6F0),onPrimary=Color(0xFF1B1B18),primaryContainer=Color(0xFF393934),onPrimaryContainer=Color(0xFFF8F7EF),
+    secondary=Color(0xFFD6D5CD),secondaryContainer=Color(0xFF3E3D39),onSecondaryContainer=Color(0xFFF1F0E7),
+    background=Color(0xFF151513),onBackground=Color(0xFFF7F6F0),surface=Color(0xFF232320),onSurface=Color(0xFFF7F6F0),
+    surfaceVariant=Color(0xFF353530),onSurfaceVariant=Color(0xFFC9C8BF),outline=Color(0xFF98988F),
+    outlineVariant=Color(0xFF42423E),surfaceContainer=Color(0xFF232320),surfaceContainerHigh=Color(0xFF33332F),
+    surfaceContainerLow=Color(0xFF1E1E1A),surfaceContainerHighest=Color(0xFF484844),inverseSurface=Color(0xFFF8F7EF),inverseOnSurface=Color(0xFF141411),
+    inversePrimary=Color(0xFF614211),surfaceTint=Color.Transparent,error=Color(0xFFFFB4AB))
 val colors:ColorScheme @Composable get()=MaterialTheme.colorScheme
 val muted:Color @Composable get()=colors.onSurfaceVariant
 val brand:Color @Composable get()=colors.primary
@@ -59,13 +61,14 @@ val LocalDim=staticCompositionLocalOf { false }
 
 data class Ink(val fill:Color,val text:Color)
 private val baseInk=listOf(
-    0xFFE9E4FF to 0xFF493496,0xFFDBEDFF to 0xFF165590,0xFFD4F4E8 to 0xFF12604B,
-    0xFFFFEBD5 to 0xFF8C440B,0xFFFBE2EC to 0xFF963151,0xFFDCEDF2 to 0xFF195E71,
+    0xFFDAD6EB to 0xFF443C62,0xFFC1DCED to 0xFF23445A,0xFFC9DFC7 to 0xFF25462C,
+    0xFFF5D0B4 to 0xFF673A23,0xFFEDCAC9 to 0xFF602F34,0xFFF8DD97 to 0xFF3B2E17,
     0xFFF1E0FF to 0xFF723199,0xFFE6F1CE to 0xFF416311,0xFFFFE2DF to 0xFF983128,
     0xFFFFF1C4 to 0xFF7C5011,0xFFE1E9F8 to 0xFF304B85,0xFFDAF0ED to 0xFF115957
 ).map { Ink(Color(it.first),Color(it.second)) }
 
-fun paintFor(index:Int,palette:Int,dim:Boolean):Ink {
+fun paintFor(index:Int,palette:Int,dim:Boolean,monochrome:Boolean=false):Ink {
+    if(monochrome)return if(dim) Ink(Color(0xFF393936),Color(0xFFF6F5F1)) else Ink(Color(0xFFE7E6E0),Color(0xFF21211F))
     val base=baseInk[index.mod(baseInk.size)]
     val swatch=when(palette) {
         1 -> Ink(lerp(base.fill,Color.White,.48f),base.text)
@@ -77,7 +80,15 @@ fun paintFor(index:Int,palette:Int,dim:Boolean):Ink {
 }
 @Composable fun ink(index:Int,palette:Int=0)=paintFor(index,palette,LocalDim.current)
 
+@Composable fun courseInk(index:Int,style:Style,active:Boolean=false):Ink {
+    if(active && style.paper.monochrome)return Ink(brand,colors.onPrimary)
+    return paintFor(index,style.palette,LocalDim.current,style.paper.monochrome)
+}
+
 enum class Mark(val path:String) {
+    Upload("M12 16V3M7 8L12 3L17 8M4 13V19Q4 21 6 21H18Q20 21 20 19V13"),
+    Arrows("M7 9L12 4L17 9M7 15L12 20L17 15"),
+    Gear("M10 2L9.3 4.6L7.3 5.5L4.8 4.4L2.5 8.4L4.5 10.2V13.7L2.5 15.6L4.8 19.6L7.3 18.5L9.3 19.4L10 22H14L14.7 19.4L16.7 18.5L19.2 19.6L21.5 15.6L19.5 13.7V10.2L21.5 8.4L19.2 4.4L16.7 5.5L14.7 4.6L14 2ZM16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12Z"),
     Calendar("M5 5H19Q21 5 21 7V19Q21 21 19 21H5Q3 21 3 19V7Q3 5 5 5ZM3 10H21M7 3V7M17 3V7M8 15L11 18L16 13"),
     Grid("M5 4H19Q21 4 21 6V18Q21 20 19 20H5Q3 20 3 18V6Q3 4 5 4ZM3 9H21M3 14.5H21M9 9V20M15 9V20"),
     Me("M16 7.5A4 4 0 1 1 8 7.5A4 4 0 1 1 16 7.5M4 21C4 12 20 12 20 21"),
@@ -152,14 +163,8 @@ enum class Mark(val path:String) {
 @Composable fun Menu(mark:Mark,title:String,sub:String="",danger:Boolean=false,go:()->Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick=go).padding(horizontal=15.dp,vertical=10.dp).heightIn(min=35.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        val tone=when{
-            danger -> colors.error
-            mark in listOf(Mark.Calendar,Mark.Cloud,Mark.School) -> if(LocalDim.current)Color(0xFF92CAFF) else Color(0xFF175BA9)
-            mark in listOf(Mark.Clock,Mark.Alarm,Mark.Swap) -> if(LocalDim.current)Color(0xFFFFBC85) else Color(0xFF984410)
-            mark in listOf(Mark.File,Mark.Image,Mark.Adjust) -> if(LocalDim.current)Color(0xFFCBBCFF) else Color(0xFF6746AF)
-            else -> brand
-        }
-        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(tone.copy(alpha=.1f)),contentAlignment=Alignment.Center){
+        val tone=if(danger)colors.error else brand
+        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(tone.copy(alpha=.067f)),contentAlignment=Alignment.Center){
             Glyph(mark,tint=tone,size=20)
         }
         Column(Modifier.weight(1f)) {
@@ -214,12 +219,23 @@ enum class Mark(val path:String) {
     }
 }
 
-@Composable fun DateField(title:String,date:LocalDate,change:(LocalDate)->Unit) {
+@Composable fun DateField(title:String,date:LocalDate,agenda:Boolean=false,change:(LocalDate)->Unit) {
     val context=LocalContext.current
     val stack=androidx.compose.ui.platform.LocalDensity.current.fontScale>1.18f
     Column(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable {
         DatePickerDialog(context,{_,y,m,d->change(LocalDate.of(y,m+1,d))},date.year,date.monthValue-1,date.dayOfMonth).show()
     },verticalArrangement=Arrangement.Center) {
+        if(agenda){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                Text(if(date.year==LocalDate.now().year)date.pretty() else "${date.year}年${date.pretty()}",
+                    Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=15.sp)
+                if(!stack)Text(title,color=muted,fontSize=13.sp)
+                Glyph(Mark.Calendar,tint=brand,size=17)
+            }
+            if(stack)Text(title,color=muted,fontSize=13.sp)
+            return@Column
+        }
         if(stack)Text(title,fontSize=15.sp)
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             if(!stack)Text(title,Modifier.weight(1f),fontSize=15.sp)

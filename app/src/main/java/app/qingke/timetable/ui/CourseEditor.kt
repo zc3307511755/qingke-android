@@ -94,6 +94,7 @@ import app.qingke.timetable.data.json
             Hint(weekLabel(course.weeks),course.weeks.isEmpty())
         }
         Panel("课程颜色") {
+            if(t.style.paper.monochrome)Hint("黑白卡片已开启，选色会保留。可在「自定义背景」关闭黑白卡片。")
             repeat(2) { row ->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     repeat(6) { col ->
@@ -173,7 +174,7 @@ import app.qingke.timetable.data.json
             items(b.details,key={it.key}) { lesson ->
                 val c=lesson.course
                 val original=t.courses.find { it.id==c.id } ?: return@items
-                val paint=ink(c.color,t.style.palette)
+                val paint=courseInk(c.color,t.style)
                 Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.size(12.dp).clip(CircleShape).background(paint.text))

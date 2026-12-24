@@ -118,6 +118,40 @@ class AppFlowTest {
         }
     }
 
+    @Test fun previewCancelSaveAndResetPaper() {
+        check(BuildConfig.DEBUG)
+        val before=book()
+        val t=Term(name="纸墨测试").example()
+        val other=Term(name="隔离课表",style=Style().selectPaper(MIST))
+        val first=Book(listOf(t,other))
+        runBlocking{store.update{first}}
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use{
+                click(By.desc("自定义背景"))
+                click("晴海")
+                click("预览")
+                click("调整")
+                click("取消")
+                assertEquals(first,book())
+                click(By.desc("自定义背景"))
+                click("松间")
+                click("完成")
+                await{book().active().style.paper.preset==PINE}
+                assertEquals(other,book().terms[1])
+            }
+            ActivityScenario.launch(MainActivity::class.java).use{
+                assertEquals(PINE,book().active().style.paper.preset)
+                click("我的")
+                click("自定义背景")
+                click("恢复默认")
+                click("完成")
+                await{book()==first}
+            }
+        } finally {
+            runBlocking{store.update{before}}
+        }
+    }
+
     @Test fun weekendAndHidden() {
         check(BuildConfig.DEBUG)
         val before=book()

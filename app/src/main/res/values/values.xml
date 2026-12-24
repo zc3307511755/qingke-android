@@ -1,12 +1,13 @@
 <resources>
     <string name="app_name">晴课</string>
-    <color name="icon_bg">#096953</color>
+    <string name="changes_current">• 全新纸墨界面，黑白和彩色课表可切换。\n• 新增游鱼、远山、晴海、松间、素纸五款背景。\n• 每张课表可选自己的照片，支持亮度、缩放、取景、模糊和卡片透明度。\n• 查看自动检查时间，下载时可回到课表查看进度，校验后继续安装。</string>
+    <color name="icon_bg">#F8F7F3</color>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowNoTitle">true</item>
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#096953</item>
+        <item name="android:colorAccent">#191918</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowBackground">#F7FAF8</item>
-        <item name="android:navigationBarColor">#F7FAF8</item>
+        <item name="android:windowBackground">#F8F7F3</item>
+        <item name="android:navigationBarColor">#F8F7F3</item>
     </style>
 </resources>

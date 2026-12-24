@@ -35,19 +35,33 @@ import java.time.format.DateTimeFormatter
 
 @Composable fun UpdateNotice(b:Board){
     val u=b.updates
-    if(!u.notice)return
     val info=u.release?:return
+    val working=u.phase==Phase.DOWNLOADING
+    val ready=u.phase==Phase.READY
+    var hidden by remember(info.version,u.phase){mutableStateOf(false)}
+    if(!u.notice && ((!working && !ready) || hidden))return
     LaunchedEffect(info.version){u.markSeen()}
-    Row(Modifier.padding(horizontal=14.dp,vertical=3.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(colors.primaryContainer).clickable{u.notice=false;b.open(Section.UPDATES)}
-        .padding(start=14.dp),verticalAlignment=Alignment.CenterVertically){
-        Glyph(Mark.Import,tint=brand,size=20)
-        Text("晴课 ${info.version} 可用",Modifier.padding(horizontal=10.dp).weight(1f),
-            fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=colors.onPrimaryContainer)
-        Text("查看更新",color=brand,fontSize=14.sp)
-        Action(Mark.Close,"稍后再说",brand){u.notice=false}
+    Column(Modifier.padding(horizontal=14.dp,vertical=3.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(colors.surface).border(.8.dp,colors.outlineVariant,RoundedCornerShape(16.dp))
+        .clickable{u.notice=false;b.open(Section.UPDATES)}){
+        Row(Modifier.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically){
+            Glyph(if(ready)Mark.Check else Mark.Import,tint=brand,size=20)
+            val title=when{
+                ready -> "晴课 ${info.version} 已校验"
+                working -> if(u.progress>=1f)"正在校验安装包" else "下载更新  ${(u.progress*100).toInt()}%"
+                else -> "晴课 ${info.version} 可用"
+            }
+            Text(title,Modifier.padding(horizontal=8.dp).weight(1f),fontSize=14.sp,
+                fontWeight=FontWeight.SemiBold,color=brand)
+            Text(if(ready)"继续安装" else if(working)"查看进度" else "查看更新",color=brand,fontSize=14.sp)
+            Action(Mark.Close,"稍后再说",brand){u.notice=false;hidden=true}
+        }
+        if(working)LinearProgressIndicator(progress={u.progress},modifier=Modifier.fillMaxWidth())
     }
 }
+
+private fun stamp(at:Long)=Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
+    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
 
 @Composable fun UpdateScreen(b:Board){
     val ctx=LocalContext.current
@@ -120,16 +134,23 @@ import java.time.format.DateTimeFormatter
                         Hint("下载后会核对文件大小、SHA-256、应用标识、版本和签名。安装由你确认。")
                         Row {
                             TextButton(onClick={u.check(true)}){Text("重新检查")}
-                            TextButton(onClick={u.skip();b.back();b.say("已跳过该版本的自动提示")}){Text("跳过此版本")}
+                            if(u.skipped==info.version){
+                                TextButton(onClick={u.undoSkip();b.say("已恢复此版本的更新提醒")}){Text("恢复此版提醒")}
+                            }else TextButton(onClick={u.skip();b.back();b.say("已跳过该版本的自动提示")}){Text("跳过此版本")}
                         }
                     }
                 }
             }
-            if(u.checked>0)Hint("上次成功检查  "+Instant.ofEpochMilli(u.checked).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")))
+            if(u.checked>0)Hint("上次成功检查  "+stamp(u.checked))
         }
         Panel {
             Toggle("自动检查更新",u.automatic,"打开应用时检查。成功后间隔 24 小时，失败后 30 分钟可自动重试。",u::setAuto)
             if(u.automatic){
+                if(phase!=Phase.CHECKING && phase!=Phase.DOWNLOADING){
+                    val now=System.currentTimeMillis()
+                    val next=u.nextCheck(now)
+                    Hint(if(next>now)"下次可自动检查  ${stamp(next)}" else "下次回到应用时可自动检查")
+                }
                 Toggle("后台检查并通知",u.background,"联网后由系统择时检查，新版本只通知一次。"){on->
                     when {
                         !on || notify -> u.enableBackground(on)
@@ -143,12 +164,15 @@ import java.time.format.DateTimeFormatter
                         .onFailure{b.say("请在系统设置中打开通知")}
                 }){Text("前往系统通知设置")}
             }
-            Hint("仅向 GitHub 请求公开版本信息，不上传课表、截图或 API 密钥。下载需手动确认。")
+            Hint("仅向 GitHub 请求公开版本信息，不上传课表、照片或 API 密钥。下载和安装需手动确认。")
             HorizontalDivider(color=colors.outlineVariant)
             TextButton(onClick={
                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,"$RELEASES/latest".toUri())) }
                     .onFailure{b.say("请使用浏览器访问 github.com/$PROJECT/releases")}
             }){Text("打开 GitHub 发布页");Glyph(Mark.Right,size=16)}
+        }
+        if(info==null)Panel("本版更新"){
+            Hint(androidx.compose.ui.res.stringResource(app.qingke.timetable.R.string.changes_current))
         }
     }
 }

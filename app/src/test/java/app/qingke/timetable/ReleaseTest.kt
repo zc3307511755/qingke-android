@@ -25,6 +25,25 @@ class ReleaseTest {
         assertTrue(checkDue(86400002,2))
         assertTrue(checkDue(1,2))
     }
+    @Test fun nextEligibleCheckIsTheLaterDeadline(){
+        val hour=3600000L
+        assertEquals(25*hour,nextAutoCheck(2*hour,hour,hour))
+        assertEquals(25*hour,nextAutoCheck(3*hour,hour,2*hour))
+        assertEquals(26*hour+hour/2,nextAutoCheck(26*hour,hour,26*hour))
+        assertEquals(27*hour,nextAutoCheck(27*hour,hour,26*hour))
+        assertEquals(hour,nextAutoCheck(hour,3*hour,4*hour))
+        assertEquals(hour,nextAutoCheck(hour,0,0))
+    }
+
+    @Test fun release14RemainsReadableFor13(){
+        val current=Release("1.4.0","晴课纸墨",42,hash)
+        val manifest=current.manifest()
+        assertEquals(current,parseRelease(manifest))
+        assertTrue(newer(current.version,"1.3.0"))
+        assertFalse(newer(current.version,"1.4.0"))
+        assertEquals("https://github.com/zc3307511755/qingke-android/releases/download/v1.4.0/QingKe-1.4.0.apk",current.url)
+    }
+
     @Test fun fixedPathAndLimits(){
         val manifest="""{"version":"1.2.0","notes":"新功能","sha256":"$hash","size":3,"url":"https://example.org"}"""
         assertEquals(release,parseRelease(manifest))

@@ -1,6 +1,10 @@
 package app.qingke.timetable.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import app.qingke.timetable.data.WallpaperFiles
+import app.qingke.timetable.system.ReminderReceiver
 import android.widget.Toast
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
@@ -17,6 +21,17 @@ class EditTerm(val data:Term,val fresh:Boolean=false):Page
 class EditAgenda(val item:Agenda,val fresh:Boolean=false):Page
 class Change(val lesson:Lesson?=null):Page
 enum class Section:Page { UPDATES, CLOUD, FILES, IMPORT, NOTIFY, MANAGE, STYLE, TIMES, TABLES }
+class PaperDraft(val term:Term) {
+    var style by mutableStateOf(term.style)
+    var image by mutableStateOf<Bitmap?>(null)
+    var loading by mutableStateOf(false)
+    var preview by mutableStateOf(false)
+    fun clear(reset:Boolean){
+        image=null
+        style=if(reset)style.resetPaper() else style.removePhoto()
+    }
+}
+
 class Board(application:Application):AndroidViewModel(application) {
     val updates=app.qingke.timetable.update.Updates(application,viewModelScope)
     class Undo(val text:String,val before:Book,val after:Book)
@@ -64,11 +79,73 @@ class Board(application:Application):AndroidViewModel(application) {
     var loaded by mutableStateOf(false)
         private set
 
+    var paper by mutableStateOf<PaperDraft?>(null)
+        private set
+    fun editPaper(t:Term){
+        if(busy)return
+        undo=null
+        paper=PaperDraft(t)
+    }
+    fun cancelPaper(){if(!busy)paper=null}
+    fun choosePhoto(draft:PaperDraft,uri:Uri) {
+        if(draft!==paper || draft.loading || busy)return
+        val app=getApplication<Application>()
+        draft.loading=true
+        viewModelScope.launch {
+            try {
+                val photo=withContext(Dispatchers.IO){WallpaperFiles.flatten(readBitmap(app,uri,2048))}
+                if(paper===draft){
+                    draft.image=photo
+                    draft.style=draft.style.newPhoto(newId())
+                }
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){if(paper===draft)say("图片读取失败，请选择本机可打开的照片")}
+            finally{draft.loading=false}
+        }
+    }
+    fun applyPaper(draft:PaperDraft){
+        if(paper!==draft || draft.loading || busy)return
+        val t=draft.term
+        val style=draft.style
+        val image=draft.image
+        val app=getApplication<Application>()
+        if(style==t.style){paper=null;return}
+        undo=null
+        busy=true
+        viewModelScope.launch {
+            var written=false
+            try{
+                val saved=store.update { current->
+                    require(current.active().id==t.id && current.active().style==t.style){"课表已变化，请重新设置背景"}
+                    val result=current.withTerm(current.active().copy(style=style)).checked()
+                    if(image!=null){
+                        WallpaperFiles.write(app,style.wallpaper,image)
+                        written=true
+                    }
+                    result
+                }
+                paper=null
+                if(style.paper.monochrome!=t.style.paper.monochrome)ReminderReceiver.reload(app)
+                if(t.style.wallpaper!=style.wallpaper)withContext(Dispatchers.IO){
+                    WallpaperFiles.discardIfUnused(app,t.style.wallpaper,saved)
+                }
+                say("已保存到「${t.name}」")
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){
+                if(written)withContext(Dispatchers.IO){
+                    data.value?.let{WallpaperFiles.discardIfUnused(app,style.wallpaper,it)}
+                }
+                say("背景保存失败，原有设置已保留")
+            }finally{busy=false}
+        }
+    }
+
     var pending:Int? by mutableStateOf(null)
     var pendingTerm=""
     fun route(){
         val tabId=pending?:return
         pending=null
+        paper=null
         val book=data.value?:return
         if(tabId==3){
             updates.resume()
@@ -104,7 +181,7 @@ class Board(application:Application):AndroidViewModel(application) {
             }
         }
     }
-    fun open(page:Page) { undo=null; details=emptyList();chooseWeek=false;pages.add(page) }
+    fun open(page:Page) { paper=null; undo=null; details=emptyList();chooseWeek=false;pages.add(page) }
     fun back() { if(!busy && pages.isNotEmpty())(pages.removeAt(pages.lastIndex) as? Preview)?.close() }
     fun goWeek(term:Term,w:Int) { week=w.coerceIn(1,term.weekCount);expanded=false;chooseWeek=false }
     fun home(term:Term,w:Int=term.week(today)) {

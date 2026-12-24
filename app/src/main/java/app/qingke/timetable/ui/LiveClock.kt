@@ -23,7 +23,9 @@ import java.time.LocalDate
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.TextUnit
 import kotlinx.coroutines.delay
 
@@ -39,7 +41,7 @@ import kotlinx.coroutines.delay
             }
         }
     }
-    Text(clockText(target,now),color=brand,fontSize=size,fontFamily=FontFamily.Monospace,
+    Text(clockText(target,now),color=brand,fontSize=size,
         fontWeight=FontWeight.Bold,maxLines=1)
 }
 
@@ -54,48 +56,50 @@ import kotlinx.coroutines.delay
         sameDay -> "下一节"
         else -> clock.caption
     }
-    val desc=listOfNotNull(c.timeRange(t),room).joinToString(" · ")
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-        .background(if(clock.active)colors.primaryContainer else colors.surface)
-        .clickable{b.details=listOf(item)}.padding(horizontal=14.dp,vertical=12.dp)){
+    val title=listOfNotNull(c.name,room).joinToString(" · ")
+    val remaining=if(clock.remaining>0)"待上 ${clock.remaining} 堂" else "今日最后一堂"
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+        .background(colors.surface.copy(alpha=.95f))
+        .border(.7.dp,brand.copy(alpha=.13f),RoundedCornerShape(18.dp))
+        .semantics{if(sameDay)stateDescription=remaining}
+        .clickable{b.details=listOf(item)}.padding(horizontal=13.dp,vertical=9.dp)){
         val scale=androidx.compose.ui.platform.LocalDensity.current.fontScale
-        val compact=maxWidth<300.dp || scale>1.15f
-        val stack=scale>1.38f
+        val compact=maxWidth<310.dp || scale>1.18f
+        val stack=scale>1.38f || (live && maxWidth<270.dp && scale>1.12f)
+        val needHours=clock.at-System.currentTimeMillis()>3_599_000L
         @Composable fun target(){
-            if(live){
-                if(stack){
-                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        Text(clock.caption,fontSize=12.sp,fontWeight=FontWeight.Medium,color=brand)
-                        Seconds(clock.at,14.sp)
-                    }
-                }else Column(horizontalAlignment=Alignment.End){
-                    Text(clock.caption,fontSize=12.sp,fontWeight=FontWeight.Medium,color=brand)
-                    Seconds(clock.at,if(compact)16.sp else 21.sp)
-                }
-            }else Glyph(Mark.Right,tint=muted,size=16)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                Text(clock.caption,fontSize=12.sp,color=muted)
+                Seconds(clock.at,if(compact || needHours)16.sp else 21.sp)
+            }
         }
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            if(!compact){
-                if(clock.active){
-                    val start=c.start(t)
-                    val progress=(b.minute-start).toFloat()/(c.end(t)-start)
-                    Box(contentAlignment=Alignment.Center){
-                        CircularProgressIndicator(progress={progress.coerceIn(0f,1f)},modifier=Modifier.size(42.dp),
-                            color=brand,strokeWidth=3.dp,trackColor=brand.copy(alpha=.15f))
-                        Glyph(Mark.Clock,tint=brand,size=21)
-                    }
-                }else Box(Modifier.size(42.dp).background(colors.primaryContainer,CircleShape),contentAlignment=Alignment.Center){
-                    Glyph(Mark.Calendar,tint=brand,size=21)
-                }
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(compact)7.dp else 10.dp)){
+            if(!stack && !(compact && needHours && live))Box(contentAlignment=Alignment.Center){
+                val elapsed=if(clock.active)(b.minute-c.start(t)).toFloat()/(c.end(t)-c.start(t)) else 0f
+                CircularProgressIndicator(progress={elapsed.coerceIn(0f,1f)},modifier=Modifier.size(if(compact)30.dp else 34.dp),
+                    color=brand,strokeWidth=3.dp,trackColor=colors.outlineVariant)
+                Glyph(if(sameDay)Mark.Clock else Mark.Calendar,tint=brand,size=17)
             }
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
-                val count=if(clock.remaining==0)"今日最后一堂" else "今日待上 ${clock.remaining} 堂"
-                Text(if(live && !compact)"$heading · $count" else heading,color=brand,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
-                Text(c.name,fontWeight=FontWeight.Bold,fontSize=17.sp,lineHeight=21.sp,maxLines=if(stack)1 else 2,overflow=TextOverflow.Ellipsis)
-                Text(desc,color=muted,fontSize=13.sp,lineHeight=17.sp,maxLines=if(compact && !stack)2 else 1,overflow=TextOverflow.Ellipsis)
+                Text(title,fontSize=15.sp,lineHeight=20.sp,fontWeight=FontWeight.Bold,maxLines=if(stack)1 else 2,
+                    overflow=TextOverflow.Ellipsis)
+                val detail="$heading  ${c.timeRange(t)}"
+                BoxWithConstraints(Modifier.fillMaxWidth()){
+                    val textStyle=LocalTextStyle.current.copy(fontSize=12.sp,lineHeight=16.sp)
+                    val measure=rememberTextMeasurer()
+                    fun fits(value:String)=measure.measure(value,style=textStyle,maxLines=1,softWrap=false).size.width<=constraints.maxWidth
+                    val extended="$detail  ·  $remaining"
+                    val label=when {
+                        sameDay && fits(extended) -> extended
+                        live && !fits(detail) -> c.timeRange(t)
+                        else -> detail
+                    }
+                    Text(label,style=textStyle,color=muted,maxLines=2,overflow=TextOverflow.Ellipsis)
+                }
                 if(stack && live)target()
             }
-            if(!stack || !live)target()
+            if(live && !stack)target()
+            if(!compact || !live)Glyph(Mark.Right,tint=muted,size=15)
         }
     }
 }

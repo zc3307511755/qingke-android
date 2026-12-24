@@ -87,12 +87,12 @@ open class Widgets:AppWidgetProvider(){
             c.scale(2f,2f)
             val paint=Paint(Paint.ANTI_ALIAS_FLAG)
             val today=LocalDate.now()
-            fun label(s:String,x:Float,y:Float,size:Float,limit:Float,color:Int=0xff164a40.toInt(),bold:Boolean=false){
+            fun label(s:String,x:Float,y:Float,size:Float,limit:Float,color:Int=0xff1a1a18.toInt(),bold:Boolean=false){
                 paint.color=color;paint.textSize=size;paint.isFakeBoldText=bold
                 val n=paint.breakText(s,true,limit.coerceAtLeast(1f),null)
                 c.drawText(if(n<s.length)s.take((n-1).coerceAtLeast(0))+"…" else s,x,y,paint)
             }
-            paint.color=Color.rgb(249,253,251)
+            paint.color=Color.rgb(248,247,243)
             c.drawRoundRect(0f,0f,width.toFloat(),height.toFloat(),18f,18f,paint)
             if(t==null){label("课表已删除，请重新绑定",10f,30f,14f,width-20f);return bmp}
             val w=t.week(today)
@@ -106,19 +106,19 @@ open class Widgets:AppWidgetProvider(){
                     val y=53f+i*29
                     val r=row.course
                     label(timeText(r.start(t)),12f,y,12f,46f,bold=true)
-                    label(if(i==limit-1 && rows.size>limit)"另有 ${rows.size-i} 次课" else "${r.name}  ${r.room}",63f,y,13f,width-70f,paintFor(r.color,t.style.palette,false).text.toArgb(),true)
+                    label(if(i==limit-1 && rows.size>limit)"另有 ${rows.size-i} 次课" else "${r.name}  ${r.room}",63f,y,13f,width-70f,paintFor(r.color,t.style.palette,false,t.style.paper.monochrome).text.toArgb(),true)
                 }
             } else {
                 val days=t.visibleDays(w,rows).plus(rows.map{it.date.dayOfWeek.value}).distinct().sortedBy{(it-t.firstDay+7)%7}
                 val left=if(width>=280)32f else 15f
                 val dx=(width-left-6)/days.size
                 val dy=(height-55f)/rows.maxOf{it.course.last}
-                val textColor=Color.rgb(70,99,103)
+                val textColor=Color.rgb(85,85,78)
                 for(k in 1..rows.maxOf{it.course.last}){
                     val y=48+dy*(k-1)
                     if(dy>=10)label(k.toString(),if(left>16)12f else 3f,y+dy/2+if(dy>=24 && left>16)-1f else 3f,9f,12f,textColor,true)
                     if(dy>=24 && left>16)label(timeText(t.periods[k-1].start),4f,y+dy/2+10,8f,27f,textColor)
-                    paint.color=Color.rgb(227,237,234)
+                    paint.color=Color.rgb(225,224,219)
                     paint.strokeWidth=.55f
                     c.drawLine(left,y,width-6f,y,paint)
                 }
@@ -126,7 +126,7 @@ open class Widgets:AppWidgetProvider(){
                     val x=left+i*dx
                     val active=d==today.dayOfWeek.value
                     if(active){
-                        paint.color=Color.rgb(211,244,232)
+                        paint.color=Color.rgb(224,222,214)
                         c.drawRoundRect(x,29f,x+dx-2,46f,7f,7f,paint)
                     }
                     label(if(dx>23)dayName(d) else weekdays[d-1],x+(dx-(if(dx>23)20 else 10))/2,41.5f,10f,dx-1,bold=active)
@@ -145,7 +145,7 @@ open class Widgets:AppWidgetProvider(){
                         val top=48+(r.first-1)*dy
                         val bottom=48+end*dy-1.5f
                         val available=bottom-top
-                        val ink=paintFor(r.color,t.style.palette,false)
+                        val ink=paintFor(r.color,t.style.palette,false,t.style.paper.monochrome)
                         paint.color=ink.fill.toArgb()
                         c.drawRoundRect(x,top,x+dx-2,bottom,5f,5f,paint)
                         if(available<7f)continue

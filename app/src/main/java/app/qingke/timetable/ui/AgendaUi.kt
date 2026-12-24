@@ -27,41 +27,55 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
-@Composable fun Daily(b:Board,book:Book,entries:List<Lesson>){
+@Composable fun Daily(b:Board,book:Book,entries:List<Lesson>,t:Term){
     val date=b.date
-    val t=book.active()
     val week=date.weekBase(t.firstDay)
     val events=book.agenda.filter{it.on(date)}
     val courses=entries.filter{it.date==date}
     val large=androidx.compose.ui.platform.LocalDensity.current.fontScale>1.5f
     val focus=if(date==b.today && t.style.showCountdown)t.nextLesson(courses,date,b.minute) else null
     val times=(events.map{if(it.allDay)-1 else it.start}+courses.map{it.course.start(t)}).distinct().sorted()
-    Column(Modifier.fillMaxSize().background(colors.background)){
-        Column(Modifier.background(colors.surface)){
-            Header("日程","${date.year}年${date.monthValue}月"){
-                TextButton(onClick={b.date=b.today}){Text("今天")}
-                Action(Mark.Plus,"添加日程"){b.open(EditAgenda(Agenda(date=date.toString()),true))}
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){
+    Column(Modifier.fillMaxSize()){
+        Row(Modifier.fillMaxWidth().padding(horizontal=17.dp).heightIn(min=53.dp),
+            verticalAlignment=Alignment.CenterVertically){
+            Text("日程",Modifier.weight(1f),fontSize=23.sp,fontWeight=FontWeight.Bold)
+            FilledTonalButton(onClick={b.date=b.today}){Text("今天")}
+        }
+        Column(Modifier.padding(horizontal=14.dp).clip(RoundedCornerShape(19.dp))
+            .background(colors.surface.copy(alpha=.92f))
+            .border(.7.dp,brand.copy(alpha=.09f),RoundedCornerShape(19.dp))){
+            Row(Modifier.fillMaxWidth().padding(horizontal=2.dp),verticalAlignment=Alignment.CenterVertically){
                 Box(Modifier.width(30.dp)){Action(Mark.Left,"上周"){ b.date=date.minusWeeks(1) }}
                 repeat(7){i->
                     val d=week.plusDays(i.toLong())
                     val selected=d==date
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(15.dp)).background(if(selected)colors.primaryContainer else Color.Transparent)
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
                         .clickable { b.date=d }.padding(vertical=7.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                        Text(weekdays[d.dayOfWeek.value-1],color=muted,fontSize=12.sp)
-                        Text(d.dayOfMonth.toString(),fontSize=if(large)13.sp else 16.sp,fontWeight=FontWeight.Bold,color=if(selected || d==b.today)brand else colors.onSurface)
+                        Text(if(large)weekdays[d.dayOfWeek.value-1] else dayName(d.dayOfWeek.value),
+                            color=if(selected)brand else muted,fontSize=12.sp,maxLines=1)
+                        Box(Modifier.size(if(large)36.dp else 29.dp)
+                            .background(if(selected)brand else Color.Transparent,CircleShape),contentAlignment=Alignment.Center){
+                            Text(d.dayOfMonth.toString(),fontSize=if(large)12.sp else 16.sp,fontWeight=FontWeight.Bold,
+                                maxLines=1,color=if(selected)colors.onPrimary else colors.onSurface)
+                        }
                         val active=entries.any{it.date==d}||book.agenda.any{it.on(d)}
-                        Box(Modifier.size(4.dp).background(if(active)brand else Color.Transparent,CircleShape))
+                        Box(Modifier.padding(top=2.dp).size(4.dp).background(if(active)brand else Color.Transparent,CircleShape))
                     }
                 }
                 Box(Modifier.width(30.dp)){Action(Mark.Right,"下周"){b.date=date.plusWeeks(1)}}
             }
-            Spacer(Modifier.height(12.dp))
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            focus?.let{FocusRow(b,t,it,courses)}
-            DateField("${courses.size} 次课 · ${events.size} 件事",date){b.date=it}
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=13.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            Column{
+                focus?.let{FocusRow(b,t,it,courses)}
+                val waiting=courses.count{it.course.start(t)>b.minute}
+                val count=listOfNotNull("${courses.size} 次课",
+                    if(date==b.today && waiting>0)"待上 $waiting 堂" else null,
+                    if(events.isNotEmpty())"${events.size} 件事" else null).joinToString(" · ")
+                Box(Modifier.background(colors.surface.copy(alpha=if(t.style.photoVisible).9f else .48f),RoundedCornerShape(14.dp)).padding(horizontal=7.dp)){
+                    DateField(count,date,agenda=true){b.date=it}
+                }
+            }
             if(times.isEmpty())Panel{
                 Text("这一天还没有安排",fontWeight=FontWeight.Bold)
                 Hint("切换日期查看课程，或记录一件想做的事。")
@@ -70,8 +84,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             times.forEach { time->
                 courses.filter{it.course.start(t)==time && it!=focus}.forEach{row->
                     val c=row.course
-                    val palette=ink(c.color,t.style.palette)
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface).clickable { b.details=listOf(row) }.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+                    val palette=courseInk(c.color,t.style)
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface.copy(alpha=.93f)).clickable { b.details=listOf(row) }.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
                         Text(timeText(time),color=colors.onSurface,fontWeight=FontWeight.Bold)
                         Box(Modifier.padding(start=12.dp).size(4.dp,42.dp).background(palette.text,CircleShape))
                         Column(Modifier.weight(1f).padding(start=16.dp)){
@@ -83,7 +97,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                 }
                 events.filter{(if(it.allDay)-1 else it.start)==time}.forEach{a->
                     val done=date.toString() in a.done
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface).clickable{b.open(EditAgenda(a))}.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface.copy(alpha=.93f)).clickable{b.open(EditAgenda(a))}.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
                         Checkbox(done,{b.commit(after={}){old->old.copy(agenda=old.agenda.map{if(it.id==a.id)it.checkDate(date) else it})}})
                         Column(Modifier.weight(1f)){
                             Text(a.title,fontWeight=FontWeight.Bold,color=if(done)muted else colors.onSurface,textDecoration=if(done)androidx.compose.ui.text.style.TextDecoration.LineThrough else null)

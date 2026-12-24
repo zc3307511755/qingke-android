@@ -10,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -20,13 +19,7 @@ import app.qingke.timetable.core.*
 import java.time.LocalDate
 
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import android.graphics.BitmapFactory
-import java.io.File
-import kotlinx.coroutines.*
 
 @Composable fun Changes(b:Board,t:Term,row:Lesson?) {
     val origin=row?.date ?: b.today.takeIf { t.inTerm(it) } ?: t.anchor()
@@ -124,36 +117,19 @@ import kotlinx.coroutines.*
     }
 }
 
-@Composable fun Wallpaper(name:String) {
-    val context=LocalContext.current
-    val bitmap by produceState<android.graphics.Bitmap?>(null,name){
-        value=withContext(Dispatchers.IO){if(name.isEmpty())null else BitmapFactory.decodeFile(File(context.filesDir,"wall-$name").path)}
-    }
-    bitmap?.let { Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop,alpha=.33f) }
-}
 @Composable fun Appearance(b:Board,t:Term) {
     var s by remember { mutableStateOf(t.style) }
-    val context=LocalContext.current
-    val scope=rememberCoroutineScope()
-    val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
-        if(uri!=null)scope.launch {
-            runCatching {
-                val key=newId()
-                withContext(Dispatchers.IO){
-                    val bitmap=readBitmap(context,uri,1600)
-                    File(context.filesDir,"wall-$key").outputStream().use {check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,86,it))}
-                }
-                s=s.copy(wallpaper=key)
-            }.onFailure{b.say("图片读取失败")}
-        }
-    }
-    Form("课表外观",b::back,{b.save(t.copy(style=s),"外观已更新")}) {
+    val committed=t.style
+    val preview=b.paper?.style?:committed
+    val skin=s.copy(paper=preview.paper,wallpaper=preview.wallpaper,opacity=preview.opacity)
+    Form("课表外观",b::back,{b.save(t.copy(style=skin),"外观已更新")}) {
+        Menu(Mark.Image,"自定义背景","图片、方格纸、黑白卡片与不透明度"){b.editPaper(t)}
         Box(Modifier.fillMaxWidth().height((s.cellHeight*2).dp).clip(RoundedCornerShape(15.dp)).background(colors.surface)){
-            Wallpaper(s.wallpaper)
+            PaperBackdrop(skin,b.paper?.image)
             Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
                 listOf("高数","英语","美术","体育","管理学").forEachIndexed { i,label->
-                    val p=ink(i,s.palette)
-                    Box(Modifier.weight(1f).fillMaxHeight().background(p.fill.copy(alpha=s.opacity/100f),RoundedCornerShape(s.radius.dp)),contentAlignment=Alignment.Center){
+                    val p=courseInk(i,skin)
+                    Box(Modifier.weight(1f).fillMaxHeight().background(p.fill.copy(alpha=skin.opacity/100f),RoundedCornerShape(s.radius.dp)),contentAlignment=Alignment.Center){
                         Text(label,color=p.text,fontWeight=FontWeight.Bold,fontSize=s.font.sp)
                     }
                 }
@@ -165,13 +141,12 @@ import kotlinx.coroutines.*
             Hint("按需模式根据每周调课后的结果分别展开周六、周日。")
         }
         Panel("卡片") {
+            if(skin.paper.monochrome)Hint("当前启用了黑白卡片。可在「自定义背景」关闭，恢复下方配色。")
             Options(listOf("清新","柔和","浓彩","青绿"),s.palette){s=s.copy(palette=it)}
             fun range(x:Int,y:Int)=x.toFloat()..y.toFloat()
             Text("字号  ${s.font}");Slider(s.font.toFloat(),{s=s.copy(font=it.toInt())},valueRange=range(10,20))
             Text("行高  ${s.cellHeight}");Slider(s.cellHeight.toFloat(),{s=s.copy(cellHeight=it.toInt())},valueRange=range(36,128))
             Text("圆角  ${s.radius}");Slider(s.radius.toFloat(),{s=s.copy(radius=it.toInt())},valueRange=range(0,32))
-            Text("不透明度  ${s.opacity}%");Slider(s.opacity.toFloat(),{s=s.copy(opacity=it.toInt())},valueRange=range(35,100))
-            Row {Chip("选择背景图"){picker.launch("image/*")};TextButton(onClick={s=s.copy(wallpaper="")}){Text("清除背景")}}
         }
         Panel("显示内容"){
             Toggle("上下课倒计时",s.showCountdown,"本周和今日日程显示剩余时间与课次"){s=s.copy(showCountdown=it)}
