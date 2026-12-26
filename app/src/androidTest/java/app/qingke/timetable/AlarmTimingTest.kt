@@ -25,15 +25,23 @@ class AlarmTimingTest {
         val d=target.toLocalDate()
         val minutes=target.hour*60+target.minute
         val course=Course(name="晴课计时验证",weeks=listOf(1),weekday=d.dayOfWeek.value,customStart=minutes,customEnd=minutes+10)
-        val term=Term(startDate=d.toString(),courses=listOf(course))
+        val initial=Term(startDate=d.toString(),courses=listOf(course.copy(customStart=minutes+1)))
+        val move=Destination(d,course).change(initial.lessons().single())
+        val term=initial.copy(shifts=listOf(move))
         val data=Book(listOf(term),prefs=Preferences(current=term.id,remind=true))
         val store=Store.get(ctx)
         val previous=store.load()
         val nm=ctx.getSystemService(NotificationManager::class.java)
         val alert=data.alerts(now).first()
         try{
+            store.update{data.withTerm(initial)}
+            ReminderReceiver.refresh(ctx)
+            val old=ctx.getSharedPreferences("alarms",0).getLong("due",0L)
+            assertEquals(alert.millis()+60000L,old)
             store.update{data}
             ReminderReceiver.refresh(ctx)
+            ReminderReceiver.refresh(ctx,old)
+            assertEquals(alert.millis(),ctx.getSharedPreferences("alarms",0).getLong("due",0L))
             val tag=alert.key
             val notification=withTimeout(95000L){
                 var found=nm.activeNotifications.find{it.tag==tag}

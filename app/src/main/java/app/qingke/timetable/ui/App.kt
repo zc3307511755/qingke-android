@@ -89,8 +89,9 @@ import kotlinx.coroutines.delay
 @Composable private fun Content(b:Board,book:Book) {
     val t=book.active()
     val entries=remember(t) { t.lessons() }
-    val page=b.pages.lastOrNull()
-    BackHandler(enabled=page!=null || b.tab!=1) { if(page!=null)b.back() else b.tab=1 }
+    val move=(b.pages.lastOrNull() as? Change)?.takeIf{it.lesson!=null}
+    val page=if(move==null)b.pages.lastOrNull() else b.pages.getOrNull(b.pages.lastIndex-1)
+    BackHandler(enabled=move!=null || page!=null || b.tab!=1) { if(move!=null || page!=null)b.back() else b.tab=1 }
     key(page,t.id) {
         when(page) {
             is EditCourse -> CourseEditor(b,t,page)
@@ -119,7 +120,7 @@ import kotlinx.coroutines.delay
             is Preview -> ImportPreview(b,page)
             is EditAgenda -> EventEditor(b,page)
             Section.NOTIFY -> Notifications(b,book)
-            is Change -> Changes(b,t,page.lesson)
+            is Change -> Changes(b,t)
             Section.MANAGE -> Manage(b,t)
             Section.STYLE -> Appearance(b,t)
             Section.TIMES -> TimeEditor(b,t)
@@ -149,6 +150,7 @@ import kotlinx.coroutines.delay
         }
     }
     b.paper?.let{PaperSheet(b,it)}
+    if(move!=null)key(move){ChangeSheet(b,t,checkNotNull(move.lesson),move.target)}
     if(b.details.isNotEmpty())LessonSheet(b,t)
     if(b.chooseWeek)WeekSheet(b,t,entries)
 }

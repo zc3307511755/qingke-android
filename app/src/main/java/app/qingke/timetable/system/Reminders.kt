@@ -44,7 +44,8 @@ class ReminderReceiver:BroadcastReceiver(){
                 val manager=ctx.getSystemService(AlarmManager::class.java)
                 val storage=ctx.getSharedPreferences("alarms",Context.MODE_PRIVATE)
                 val due=storage.getLong("due",0)
-                if(trigger>now && trigger!=due)return@runCatching
+                // A queued alarm may arrive after a move or undo has already replaced it.
+                if(trigger>0 && trigger!=due)return@runCatching
                 val valid=due>0 && due<=now && now-due<3600000
                 val enabled=book.prefs.remind && book.prefs.countdown && book.prefs.advance>0
                 val since=if(enabled)now-book.prefs.advance*60000L else now
@@ -69,6 +70,7 @@ class ReminderReceiver:BroadcastReceiver(){
                         val row=recent[n.tag]
                         if(!allowed || row==null || (!row.finish && enabled) || row.message!=n.notification.extras.getString(Notification.EXTRA_TEXT)
                             || row.title!=n.notification.extras.getString(Notification.EXTRA_TITLE)
+                            || row.lesson?.let{LessonNotice.description(table,it)}!=n.notification.extras.getString(Notification.EXTRA_BIG_TEXT)
                             || row.millis()!=n.notification.`when`)nm.cancel(n.tag,n.id)
                     }
                 }
@@ -81,7 +83,8 @@ class ReminderReceiver:BroadcastReceiver(){
                         if(storage.getString("dismiss:$tag",null)==target.toString())return@forEach
                         val prior=old[tag]?.notification
                         if(prior?.`when`==target && prior.extras.getString(Notification.EXTRA_TITLE)==alert.title &&
-                            prior.extras.getString(Notification.EXTRA_TEXT)==alert.message)return@forEach
+                            prior.extras.getString(Notification.EXTRA_TEXT)==alert.message &&
+                            prior.extras.getString(Notification.EXTRA_BIG_TEXT)==LessonNotice.description(table,alert.lesson!!))return@forEach
                         val key=alert.key.hashCode()
                         fun builder()=NotificationCompat.Builder(ctx,"lessons")
                             .setSmallIcon(app.qingke.timetable.R.drawable.ic_notification)

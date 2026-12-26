@@ -9,22 +9,28 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object Transfer {
-    private const val VERSION=1
     private fun wrap(kind:String,value:Any):ByteArray {
         val root=JsonObject()
         root.addProperty("format","qingke")
-        root.addProperty("version",VERSION)
+        val extended=when(value){
+            is Book -> value.terms.any{it.needsExtendedFormat()}
+            is Term -> value.needsExtendedFormat()
+            else -> false
+        }
+        root.addProperty("version",if(extended)2 else 1)
+        if(extended)root.addProperty("features","lessonOverrides")
         root.addProperty("kind",kind)
         root.add("data",json.toJsonTree(value))
         return json.toJson(root).toByteArray().also{require(it.size<=16_000_000){"数据超过 16 MB，请减少课表内容"}}
     }
     fun backup(book:Book)=wrap("backup",book.checked().copy(terms=book.terms.map{it.copy(style=it.style.copy(wallpaper=""))}))
-    fun share(t:Term)=wrap("table",t.copy(style=Style(),courses=t.courses.map{it.copy(note="",category="",credit="")}))
+    fun share(t:Term)=wrap("table",t.copy(style=Style(),courses=t.courses.map{it.copy(note="",instanceNotes=emptyMap(),category="",credit="")}))
     private fun body(bytes:ByteArray,kind:String):JsonObject {
         require(bytes.size in 1..16_000_000){"文件为空或过大"}
         val root=json.fromJson(bytes.decodeToString(throwOnInvalidSequence=true),JsonObject::class.java)
         require(root.get("format")?.asString=="qingke"){"请选择晴课文件"}
-        require(root.get("version")?.toString()==VERSION.toString()){"暂不支持该版本，请更新晴课"}
+        val version=root.get("version")?.toString()
+        require(version=="1" || version=="2" && root.get("features")?.asString=="lessonOverrides"){"暂不支持该版本，请更新晴课"}
         require(root.get("kind")?.asString==kind){if(kind=="table")"请选择课表分享文件" else "请选择个人备份"}
         return root.getAsJsonObject("data")
     }
@@ -48,7 +54,7 @@ object Transfer {
         Book(listOf(t)).checked()
         val ids=t.courses.associate{it.id to newId()}
         val groups=t.courses.associate{it.group to newId()}
-        return t.copy(id=newId(),style=Style(),courses=t.courses.map{it.copy(id=ids.getValue(it.id),group=groups.getValue(it.group),note="",category="",credit="")},
+        return t.copy(id=newId(),style=Style(),courses=t.courses.map{it.copy(id=ids.getValue(it.id),group=groups.getValue(it.group),note="",instanceNotes=emptyMap(),category="",credit="")},
             shifts=t.shifts.map{it.copy(slot=ids[it.slot].orEmpty())})
     }
     fun calendar(t:Term,zone:ZoneId=ZoneId.systemDefault(),now:Instant=Instant.now()):ByteArray {

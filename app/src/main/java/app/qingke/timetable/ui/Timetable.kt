@@ -36,6 +36,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalWindowInfo
 
 @Composable fun Timetable(b:Board,t:Term,entries:List<Lesson>) {
@@ -133,12 +134,14 @@ import androidx.compose.ui.platform.LocalWindowInfo
         val leftWidth=if(density.fontScale>1.65f)72 else if(wideText)60 else if(t.style.showTime)41 else 31
         val minGrid=leftWidth+6+(if(density.fontScale>1.65f)82 else if(wideText)62 else 43)*days.size
         val pan=window.width/density.density - 2*inset.value < minGrid
-        val move=if(pan)Modifier.horizontalScroll(rememberScrollState()).width(minGrid.dp) else swipe
+        val drag=remember(t,w,days,window,b.fullHours){WeekDrag(t,density.density)}
+        val horizontal=rememberScrollState()
+        val move=if(pan)Modifier.horizontalScroll(horizontal).width(minGrid.dp) else swipe
         val frame=RoundedCornerShape(17.dp)
         val veil=if(t.style.photoVisible).60f else if(LocalDim.current).35f else .18f
         Column(Modifier.weight(1f).fillMaxWidth().padding(top=3.dp).clip(frame)
             .background(colors.surface.copy(alpha=veil)).border(.8.dp,brand.copy(alpha=.13f),frame)
-            .then(move).graphicsLayer{
+            .onGloballyPositioned{drag.viewport=it}.then(move).graphicsLayer{
             translationX=travel.value*22.dp.toPx()
             alpha=1f-.3f*kotlin.math.abs(travel.value)
         }) {
@@ -165,7 +168,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
                     TimeAxis.week(t,visible,height,density.fontScale,b.fullHours)
                 }
                 val scroll=key(t.id,w,b.fullHours,axis.start,axis.end){rememberScrollState()}
-                Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                Box(Modifier.fillMaxSize().onGloballyPositioned{drag.vertical=it}.verticalScroll(scroll)) {
                     Row(Modifier.fillMaxWidth().height(axis.height.dp).padding(end=5.dp)) {
                         Box(Modifier.width(left).fillMaxHeight().background(colors.surface.copy(alpha=.72f))) {
                             axis.ticks.forEach{p->
@@ -197,10 +200,11 @@ import androidx.compose.ui.platform.LocalWindowInfo
                         days.forEach { day ->
                             val date=t.date(w,day)
                             val items=rows.filter { it.date==date }
-                            Box(Modifier.weight(1f).fillMaxHeight()) { DayColumn(b,t,date,items,hints[day].orEmpty(),axis) }
+                            Box(Modifier.weight(1f).fillMaxHeight()) { DayColumn(b,t,date,items,hints[day].orEmpty(),axis,drag) }
                         }
                     }
                 }
+                drag.Feedback(b,t,axis,if(pan)horizontal else null,scroll)
             }
         }
         if(!short && t.courses.isNotEmpty()){
@@ -248,24 +252,30 @@ import androidx.compose.ui.platform.LocalWindowInfo
     }
 }
 
-@Composable private fun DayColumn(b:Board,t:Term,date:LocalDate,items:List<Lesson>,hints:List<Lesson>,axis:TimeAxis) {
+@Composable private fun DayColumn(b:Board,t:Term,date:LocalDate,items:List<Lesson>,hints:List<Lesson>,axis:TimeAxis,drag:WeekDrag) {
     val day=date.dayOfWeek.value
     val grid=brand.copy(alpha=.078f)
     val todayFill=colors.primaryContainer.copy(alpha=.09f)
     val isToday=date==b.today
     var selection by remember(date,axis) {mutableStateOf<Course?>(null)}
-    Box(Modifier.fillMaxSize().drawGrid(axis,grid,t.style.line,if(isToday)todayFill else Color.Transparent)
-        .pointerInput(t,date,items,axis) {
+    val blocks=remember(t,items){t.timeBlocks(items)}
+    Box(Modifier.fillMaxSize().onGloballyPositioned{drag.columns[date]=it}.drawGrid(axis,grid,t.style.line,if(isToday)todayFill else Color.Transparent)
+        .pointerInput(drag,date,items,axis) {
             var anchor=0f
             detectDragGesturesAfterLongPress(onDragStart={
                 anchor=it.y/density
-                selection=axis.tapped(t,day,anchor)
-            },onDragCancel={selection=null},onDragEnd={
+                val minute=axis.minuteAt(anchor)
+                val group=blocks.find{g->g.any{l->minute in l.course.start(t) until l.course.end(t)}}
+                if(group!=null)drag.begin(group,it)
+                else if(hints.none{h->minute in h.course.start(t) until h.course.end(t)})selection=axis.tapped(t,day,anchor)
+            },onDragCancel={selection=null;drag.reset()},onDragEnd={
                 selection?.let { b.open(EditCourse(it)) }
                 selection=null
+                drag.drop(b,axis)
             }) { change,_->
                 change.consume()
-                selection=axis.dragged(t,day,anchor,change.position.y/density)
+                if(selection!=null)selection=axis.dragged(t,day,anchor,change.position.y/density)
+                else drag.update(axis,change.position)
             }
         }
         .pointerInput(t,date,axis){
@@ -287,7 +297,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
         selection?.let {
             val start=it.start(t)
             Box(Modifier.offset(y=axis.y(start).dp).height(axis.span(start,it.end(t)).dp).fillMaxWidth().background(brand.copy(alpha=.33f))) }
-        t.timeBlocks(items).forEach { group ->
+        blocks.forEach { group ->
+            val moving=drag.source==group
+            val annotated=group.any{it.instanceNote.isNotEmpty()}
             val first=group.minOf { it.course.start(t) }
             val last=group.maxOf { it.course.end(t) }
             val c=group.first().course
@@ -313,17 +325,19 @@ import androidx.compose.ui.platform.LocalWindowInfo
                 else -> 1
             }
             Column(Modifier.offset(y=axis.y(first).dp).height(height).fillMaxWidth().padding(horizontal=2.4.dp,vertical=if(short)1.5.dp else 3.dp)
-                .alpha(if(past).71f else 1f).clip(shape)
+                .border(if(moving)2.dp else 0.dp,if(moving)brand else Color.Transparent,shape)
+                .alpha(if(moving).34f else if(past).71f else 1f).clip(shape)
                 .background(paint.fill.copy(alpha=if(active && style.paper.monochrome)1f else style.opacity/100f))
                 .border(if(active)1.7.dp else .65.dp,if(active)brand else brand.copy(alpha=.105f),shape)
                 .drawWithContent {
                     drawContent()
+                    if(annotated)drawCircle(paint.text,2.8.dp.toPx(),Offset(size.width-8.dp.toPx(),8.dp.toPx()))
                     if(active && height>=94.dp && lines>=5 && title.length<=4 && tag.isBlank() && !style.showTeacher){
                         drawRoundRect(paint.text,Offset(size.width/2-8.dp.toPx(),7.dp.toPx()),
                             Size(16.dp.toPx(),3.dp.toPx()),CornerRadius(1.5.dp.toPx()))
                     }
                 }
-                .semantics{contentDescription=group.joinToString("，"){it.course.name+" "+it.course.timeRange(t)+" "+it.course.room}}
+                .semantics{contentDescription=group.joinToString("，"){it.course.name+" "+it.course.timeRange(t)+" "+it.course.room+if(it.instanceNote.isNotBlank())" 有本次备注" else ""}}
                 .clickable { b.details=group }.padding(horizontal=2.dp,vertical=2.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                 Text(titleText,fontWeight=FontWeight.Bold,fontSize=font.sp,lineHeight=(font+4).sp,textAlign=TextAlign.Center,color=paint.text,
@@ -339,6 +353,12 @@ import androidx.compose.ui.platform.LocalWindowInfo
                         modifier=Modifier.clip(RoundedCornerShape(4.dp)).background(paint.text).padding(horizontal=4.dp,vertical=1.dp))
                 }
             }
+        }
+        drag.target?.takeIf{it.date==date}?.course?.let{target->
+            val start=target.start(t)
+            val shape=RoundedCornerShape(t.style.radius.dp)
+            Box(Modifier.offset(y=axis.y(start).dp).height(axis.span(start,target.end(t)).dp).fillMaxWidth().padding(1.dp)
+                .background(brand.copy(alpha=.2f),shape).border(2.dp,brand,shape))
         }
         if(isToday && t.style.nowLine && b.minute in axis.start until axis.end){
             val tint=if(t.style.paper.monochrome)brand else if(LocalDim.current)Color(0xFFFFB798) else Color(0xFFC14B35)
@@ -382,7 +402,7 @@ private fun Modifier.drawGrid(axis:TimeAxis,grid:Color,show:Boolean,fill:Color)=
                 TextButton(onClick={ b.open(Section.TABLES) }){ Text("切换课表") }
             }
             val count=items.count { t.week(it.date)==b.week }
-            Hint("第 ${b.week} 周共有 $count 次课。点周数切周，点击日期查看日程，长按空格并拖动可选择连续节次。")
+            Hint("第 ${b.week} 周共有 $count 次课。点周数切周，点击日期查看日程，长按课程拖动调课，松手后预览。长按空白可选择连续节次。")
             NumberGrid(t.weekCount,listOf(b.week)){ b.goWeek(t,it) }
             if(current in 1..t.weekCount)Button(onClick={ b.goWeek(t,current) },Modifier.fillMaxWidth()){Text("回到本周 · 第 $current 周")}
             if(t.style.fitsScreen)Toggle("显示全天作息",b.fullHours,"临时展开早晚空课，切周后恢复自适应"){b.fullHours=it;b.chooseWeek=false}

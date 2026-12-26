@@ -5,6 +5,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 data class Lesson(val course: Course, val sourceWeek: Int, val date: LocalDate, val moved: Boolean = false) {
+    val instanceNote get() = course.instanceNotes[sourceWeek].orEmpty()
     val key get() = "${course.id}@$sourceWeek"
     fun start(term: Term) = date.atStartOfDay().plusMinutes(course.start(term).toLong())
     fun end(term: Term) = date.atStartOfDay().plusMinutes(course.end(term).toLong())
@@ -33,6 +34,8 @@ fun Term.lessons(): List<Lesson> {
             if (dest==null) return
             var c=row.course
             if (adjust && edit.first>0) c=c.copy(first=edit.first,last=edit.last,customStart=-1,customEnd=-1)
+            if (adjust && edit.customStart!=null && edit.customEnd!=null)
+                c=c.copy(customStart=edit.customStart,customEnd=edit.customEnd)
             if (adjust && edit.room!=null) c=c.copy(room=edit.room)
             put(row.copy(date=dest,course=c,moved=true))
         }

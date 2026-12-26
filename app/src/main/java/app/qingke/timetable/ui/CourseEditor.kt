@@ -46,11 +46,18 @@ import app.qingke.timetable.data.json
     val course=remember(raw){ json.fromJson(raw,Course::class.java) }
     fun change(next:Course) { raw=json.toJson(next) }
     var error by remember { mutableStateOf("") }
+    var dropping by remember{mutableStateOf<Course?>(null)}
     fun submit() {
-        val result=course.copy(name=course.name.trim(),teacher=course.teacher.trim(),room=course.room.trim(),weeks=course.weeks.distinct().sorted())
+        val result=course.copy(instanceNotes=course.instanceNotes.filterKeys{it in course.weeks},name=course.name.trim(),teacher=course.teacher.trim(),room=course.room.trim(),weeks=course.weeks.distinct().sorted())
         val problem=result.invalid(t)
         if(problem!=null) { error=problem; say(problem);return }
-        save(result)
+        if(result.instanceNotes.size<initial.instanceNotes.size)dropping=result else save(result)
+    }
+    dropping?.let{result->
+        Confirm("移除有备注的周次？","这些周次的本次备注和对应调课记录也会删除。","移除",{dropping=null}){
+            dropping=null
+            save(result)
+        }
     }
     Form(title,back,::submit,saveLabel) {
         if(extraInfo.isNotBlank())Panel { Hint(extraInfo) }
@@ -167,6 +174,7 @@ import app.qingke.timetable.data.json
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun LessonSheet(b:Board,t:Term) {
+    var editing by remember{mutableStateOf<Pair<Lesson,Boolean>?>(null)}
     var remove by remember { mutableStateOf<Course?>(null) }
     ModalBottomSheet(onDismissRequest={b.details=emptyList()},containerColor=colors.surface,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
         LazyColumn(Modifier.fillMaxWidth().padding(horizontal=20.dp),contentPadding=PaddingValues(bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
@@ -182,24 +190,45 @@ import app.qingke.timetable.data.json
                         Action(Mark.Edit,"编辑课程"){ b.open(EditCourse(original,original)) }
                         Action(Mark.Delete,"删除课程",colors.error){ remove=original }
                     }
-                    Text("${lesson.date.pretty()}  ·  ${c.periodText()}  ·  ${c.timeRange(t)}",fontSize=15.sp)
+                    Text("${lesson.date.pretty()}  ·  ${if(c.customStart>=0)"自定义" else c.periodText()}  ·  ${c.timeRange(t)}",fontSize=15.sp)
                     if(lesson.date==b.today && lesson.course.end(t)>b.minute && t.style.showCountdown)LessonTracking(b,t,lesson)
                     if(lesson.moved)Text("已调课 · 原第 ${lesson.sourceWeek} 周 ${dayName(original.weekday)}",color=brand,fontSize=14.sp)
                     val where=listOf(c.room,c.teacher,c.category,c.credit.takeIf { it.isNotBlank() }?.plus(" 学分").orEmpty()).filter { it.isNotBlank() }
                     if(where.isNotEmpty())Text(where.joinToString("  ·  "),fontSize=16.sp)
                     Hint(weekLabel(c.weeks))
-                    if(c.note.isNotBlank())Text(c.note)
+                    if(lesson.instanceNote.isNotBlank())Text("仅本次  ${lesson.instanceNote}",fontWeight=FontWeight.Medium)
+                    if(c.note.isNotBlank())Text("课程通用  ${c.note}")
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        Chip("本次备注",lesson.instanceNote.isNotBlank()){editing=lesson to false}
+                        Chip("课程通用"){editing=lesson to true}
+                    }
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Chip("调课 / 停课",true){b.open(Change(lesson))}
-                        Chip("新增时段"){b.open(EditCourse(original.copy(id=newId())))}
+                        Chip("新增时段"){b.open(EditCourse(original.copy(id=newId(),instanceNotes=emptyMap())))}
                     }
                     HorizontalDivider(color=colors.outlineVariant)
                 }
             }
         }
     }
+    editing?.let{(lesson,common)->
+        var content by rememberSaveable(lesson.key,common){mutableStateOf(if(common)lesson.course.note else lesson.instanceNote)}
+        val limit=if(common)4096 else 1000
+        AlertDialog(onDismissRequest={editing=null},title={Text(if(common)"课程通用" else "仅本次 · ${lesson.date.pretty()}")},
+            text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Field("备注",content,Modifier.heightIn(max=180.dp),multi=true){content=it.take(limit)}
+                Hint(if(common)"适用于这个上课时段的所有周次。" else "调课时跟随这次课。仅个人备份保留，分享课表时不包含。")
+            }},dismissButton={TextButton(onClick={editing=null}){Text("取消")}},
+            confirmButton={TextButton(enabled=!b.busy,onClick={
+                b.save(t.withNote(lesson,content,common),"备注已更新"){saved->
+                    editing=null
+                    val keys=b.details.map{it.key}
+                    b.details=saved.active().lessons().filter{it.key in keys}
+                }
+            }){Text("保存")}})
+    }
     remove?.let { c ->
-        Confirm("删除「${c.name}」？","将删除每${dayName(c.weekday)}${c.periodText()}的全部 ${c.weeks.size} 次课及对应的单次调整。其他时段仍会保留。",dismiss={remove=null}){
+        Confirm("删除「${c.name}」？","将删除每${dayName(c.weekday)}${c.periodText()}的全部 ${c.weeks.size} 次课、备注和对应的单次调整。其他时段仍会保留。",dismiss={remove=null}){
             b.remove("已删除上课时段",{b.details=emptyList()}){it.withTerm(t.dropCourses(setOf(c.id)))}
         }
     }

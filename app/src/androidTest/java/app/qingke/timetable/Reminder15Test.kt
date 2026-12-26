@@ -57,6 +57,15 @@ class Reminder15Test{
             assertNull(checkNotification(tag))
             assertTrue(LessonNotice.pin(ctx,book,lesson))
             waitFor{checkNotification(tag)!=null}
+            val move=Destination(day,course.copy(room="新教室")).change(lesson)
+            db.update{book.withTerm(table.copy(shifts=listOf(move)))}
+            ReminderReceiver.refresh(ctx)
+            waitFor{checkNotification(tag)==null}
+            db.update{book}
+            ReminderReceiver.refresh(ctx)
+            assertFalse(LessonNotice.pinned(ctx,table,lesson))
+            assertNull(checkNotification(tag))
+            assertTrue(LessonNotice.pin(ctx,book,lesson))
             db.update{book.withTerm(table.copy(courses=emptyList()))}
             ReminderReceiver.refresh(ctx)
             waitFor{checkNotification(tag)==null}

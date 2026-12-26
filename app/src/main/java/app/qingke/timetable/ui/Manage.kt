@@ -21,51 +21,40 @@ import java.time.LocalDate
 
 import android.graphics.BitmapFactory
 
-@Composable fun Changes(b:Board,t:Term,row:Lesson?) {
-    val origin=row?.date ?: b.today.takeIf { t.inTerm(it) } ?: t.anchor()
+@Composable fun Changes(b:Board,t:Term) {
+    val origin=b.today.takeIf { t.inTerm(it) } ?: t.anchor()
     var from by remember { mutableStateOf(origin) }
     var to by remember { mutableStateOf(origin) }
     var choice by remember { mutableIntStateOf(0) }
-    var room by remember { mutableStateOf(row?.course?.room.orEmpty()) }
-    var start by remember { mutableIntStateOf(row?.course?.first?:1) }
-    var end by remember { mutableIntStateOf(row?.course?.last?:1) }
     var undo by remember {mutableStateOf(false)}
-    val kind=if(row!=null) listOf(ShiftKind.SINGLE,ShiftKind.CANCEL_ONE)[choice] else
-        listOf(ShiftKind.DAY,ShiftKind.SWAP,ShiftKind.CANCEL_DAY)[choice]
-    val cancel=kind==ShiftKind.CANCEL_DAY || kind==ShiftKind.CANCEL_ONE
+    val kind=listOf(ShiftKind.DAY,ShiftKind.SWAP,ShiftKind.CANCEL_DAY)[choice]
+    val cancel=kind==ShiftKind.CANCEL_DAY
     val dest=if(cancel)from else to
-    val keep=row!=null && start==row.course.first && end==row.course.last
-    val edit=Shift(kind,from.toString(),dest.toString(),row?.course?.id.orEmpty(),row?.sourceWeek?:0,
-        if(keep||row==null)0 else start,if(keep||row==null)0 else end,if(row==null)null else room)
+    val edit=Shift(kind,from.toString(),dest.toString())
     val items=remember(t){t.lessons()}
-    val affected=items.filter { it.date==from && (row==null || it.key==row.key) }
+    val affected=items.filter { it.date==from }
     val error=when {
         !t.inTerm(from)||!t.inTerm(dest)->"日期应在本学期内"
         affected.isEmpty() && !(kind==ShiftKind.SWAP && items.any {it.date==dest})->"原日期没有课"
-        !cancel && dest==from && (row==null || keep && room==row.course.room)->"请选择新日期或修改上课安排"
+        !cancel && dest==from->"请选择新日期"
         else->null
     }
     val next=t.copy(shifts=t.shifts+edit)
-    Form(row?.course?.name?:"调休与撤销",b::back) {
+    val conflicts=if(kind==ShiftKind.DAY && from!=dest)items.filter{a->
+        a.date==dest && affected.any{it.copy(date=dest).overlaps(a,t)}
+    } else emptyList()
+    Form("调休与撤销",b::back) {
         Panel {
-            Options(if(row!=null)listOf("单次调课","停课一次") else listOf("整天移动","整天互换","全天停课"),choice){choice=it}
-            if(row==null)DateField("原日期",from){from=it} else Text("原安排  ${from.pretty()}  ${row.course.periodText()}")
+            Options(listOf("整天移动","整天互换","全天停课"),choice){choice=it}
+            DateField("原日期",from){from=it}
             if(!cancel)DateField("目标日期",to){to=it}
-            if(row!=null && !cancel) {
-                PeriodRange(t,start,end){a,z->start=a;end=z}
-                Field("新教室",room){room=it.take(180)}
-            }
-            if(error!=null)Hint(error) else {
-                Hint("涉及 ${affected.size} 次原课。个人日程保持不变。")
-                val arrivals=next.lessons().filter{it.date==dest}
-                if(arrivals.any{a->arrivals.any{it.key!=a.key && it.overlaps(a,t)}})Hint("目标日期有撞课，保存后将同时保留。",true)
-            }
-            Button(onClick={b.save(next,"已调整"){b.home(next,next.week(dest))}},enabled=error==null,modifier=Modifier.fillMaxWidth()){Text("确认调整")}
+            if(error!=null)Hint(error) else Hint("涉及 ${affected.size} 次原课。个人日程保持不变。")
+            ApplyShift(b,t,next,dest,error,conflicts)
         }
         if(t.shifts.isNotEmpty())Panel("调课记录") {
             OutlinedButton(onClick={undo=true}){Text("撤销最近一次")}
             t.shifts.asReversed().forEach { s->
-                Text(listOfNotNull(t.courses.find{it.id==s.slot}?.name,s.label()).joinToString("  "),fontSize=14.sp)
+                Text(listOfNotNull(t.courses.find{it.id==s.slot}?.name,s.label(),s.customStart?.let{timeText(it)+"–"+timeText(checkNotNull(s.customEnd))},s.room?.takeIf{it.isNotBlank()}).joinToString("  "),fontSize=14.sp)
             }
         }
     }
@@ -106,12 +95,12 @@ import android.graphics.BitmapFactory
                         Hint("${dayName(c.weekday)} ${c.periodText()}  ${weekLabel(c.weeks)}")
                         if(c.category.isNotBlank())Text(c.category,color=brand,fontSize=12.sp)
                     }
-                    Action(Mark.Plus,"增加上课时段"){b.open(EditCourse(c.copy(id=newId())))}
+                    Action(Mark.Plus,"增加上课时段"){b.open(EditCourse(c.copy(id=newId(),instanceNotes=emptyMap())))}
                 }
             }
         }
     }
-    if(delete)Confirm("删除 ${selected.size} 个时段？","相关单次调课也将删除。",dismiss={delete=false}){
+    if(delete)Confirm("删除 ${selected.size} 个时段？","相关单次调课和备注也将删除。",dismiss={delete=false}){
         val deleting=selected
         b.remove("已删除 ${deleting.size} 个上课时段",{selected=emptySet()}){it.withTerm(t.dropCourses(deleting))}
     }

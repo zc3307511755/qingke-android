@@ -71,6 +71,7 @@ import kotlinx.coroutines.*
                 book.terms.forEach{table->Chip(table.name,t.id==table.id){t=table}}
             }
             Hint("分享包含课程、教师、教室、作息和调课。排除私人备注、个人日程、背景图和 API 配置。")
+            if(t.shifts.any{it.customStart!=null})Hint("这张课表含单次自定义时刻，接收方需使用晴课 1.6.0 或更高版本。")
             Menu(Mark.Share,"发送课表文件","接收方可在晴课中打开 .qkt 文件"){
                 task{
                     val file=withContext(Dispatchers.IO){
@@ -92,6 +93,7 @@ import kotlinx.coroutines.*
         }
         Panel("个人备份"){
             Hint("未加密的 .qkb 文件包含全部 ${book.terms.size} 张课表、私人备注、个人日程与提醒设置。请妥善保管。背景图、组件绑定和 API 配置仅留在本机。")
+            if(book.terms.any{it.needsExtendedFormat()})Hint("含本次备注或单次自定义时刻的备份，需使用晴课 1.6.0 或更高版本恢复。")
             Menu(Mark.File,"保存个人备份"){op=0;create.launch("晴课-个人备份-${b.today}.qkb")}
             Menu(Mark.Import,"从备份恢复","校验文件并预览，确认后替换本机全部课表和日程"){op=0;open.launch(arrayOf("*/*"))}
         }

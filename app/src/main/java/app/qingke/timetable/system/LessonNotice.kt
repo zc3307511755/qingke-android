@@ -44,7 +44,7 @@ object LessonNotice{
         Intent(ctx,TrackAction::class.java).setData(uri("dismiss",key).buildUpon().appendQueryParameter("at",at.toString()).build())
             .putExtra("at",at),flags)
     fun description(t:Term,l:Lesson)=buildString{
-        appendLine("${l.date.pretty()}  ·  ${l.course.timeRange(t)}  ${l.course.periodText()}")
+        appendLine("${l.date.pretty()}  ·  ${l.course.timeRange(t)}  ${if(l.course.customStart>=0)"自定义" else l.course.periodText()}")
         append(l.course.room.ifBlank{"地点待定"})
         if(l.course.teacher.isNotBlank())append("  ·  ${l.course.teacher}")
         if(l.moved)append("  ·  已调课")

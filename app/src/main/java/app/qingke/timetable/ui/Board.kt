@@ -19,7 +19,7 @@ class WidgetView(val id:String,val week:Boolean):Page
 class EditCourse(val course:Course,val original:Course?=null):Page
 class EditTerm(val data:Term,val fresh:Boolean=false):Page
 class EditAgenda(val item:Agenda,val fresh:Boolean=false):Page
-class Change(val lesson:Lesson?=null):Page
+class Change(val lesson:Lesson?=null,val target:Destination?=null):Page
 enum class Section:Page { WELCOME, UPDATES, CLOUD, FILES, IMPORT, NOTIFY, MANAGE, STYLE, TIMES, TABLES }
 class PaperDraft(val term:Term) {
     var style by mutableStateOf(term.style)
@@ -34,15 +34,16 @@ class PaperDraft(val term:Term) {
 
 class Board(application:Application):AndroidViewModel(application) {
     val updates=app.qingke.timetable.update.Updates(application,viewModelScope)
-    class Undo(val text:String,val before:Book,val after:Book)
+    class Undo(val text:String,val before:Book,val after:Book,val oldWeek:Int)
     var undo by mutableStateOf<Undo?>(null)
         private set
-    fun remove(message:String,after:(Book)->Unit={back()},transform:(Book)->Book){
+    fun undoable(message:String,after:(Book)->Unit={back()},transform:(Book)->Book){
         val before=data.value?:return
+        val oldWeek=week
         commit(after={result->
             after(result)
             if(result!=before){
-                val item=Undo(message,before,result)
+                val item=Undo(message,before,result,oldWeek)
                 undo=item
                 viewModelScope.launch { delay(6000);if(undo===item)undo=null }
             }
@@ -51,11 +52,12 @@ class Board(application:Application):AndroidViewModel(application) {
             transform(it)
         }
     }
+    fun remove(message:String,after:(Book)->Unit={back()},transform:(Book)->Book)=undoable(message,after,transform)
     fun restore(item:Undo){
         if(undo!==item || busy)return
-        commit("已撤销删除",after={
+        commit("已撤销",after={
             details=emptyList()
-            if(item.before.active().id!=item.after.active().id)goWeek(it.active(),it.active().week(today))
+            if(item.before.active().id!=item.after.active().id || item.before.active().shifts!=item.after.active().shifts)goWeek(it.active(),item.oldWeek)
         }){
             require(it==item.after){"数据已变化，无法撤销"}
             item.before

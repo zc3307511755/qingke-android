@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">晴课</string>
-    <string name="changes_current">• 纸墨启动动画增加停留和自然淡出，返回应用不重复播放。\n• 周课表按实际时刻和可用高度排布，保留课间、午休、自定义时段和手动行高。</string>
+    <string name="changes_current">• 长按课程跨天调课，预览时间与冲突后再确认，支持撤销。\n• 单次课可指定起止时刻和私人备注。\n• 周组件按实际时间排布，今日和周组件可独立选择浅纸、深墨或跟随系统。</string>
     <color name="icon_bg">#F8F7F3</color>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowNoTitle">true</item>

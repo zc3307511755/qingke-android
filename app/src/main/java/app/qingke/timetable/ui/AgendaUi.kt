@@ -101,7 +101,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                             Text(timeText(time),color=colors.onSurface,fontWeight=FontWeight.Bold)
                             Box(Modifier.padding(start=12.dp).size(4.dp,42.dp).background(palette.text,CircleShape))
                             Column(Modifier.weight(1f).padding(start=16.dp)){
-                                Text(c.name+(if(row.ongoing(t,b.today,b.minute))" · 上课中" else "")+(if(row.moved)" · 调课" else ""),color=colors.onSurface,fontSize=17.sp,fontWeight=FontWeight.Bold)
+                                Text(c.name+(if(row.ongoing(t,b.today,b.minute))" · 上课中" else "")+(if(row.moved)" · 调课" else "")+(if(row.instanceNote.isNotBlank())" · 备注" else ""),color=colors.onSurface,fontSize=17.sp,fontWeight=FontWeight.Bold)
                                 Text("至 ${timeText(c.end(t))}  ${c.room}  ${c.teacher}",color=muted,fontSize=13.sp)
                             }
                             Glyph(Mark.Right,tint=palette.text,size=18)
@@ -215,6 +215,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             widgets.forEach{(id,kind)->
                 var bound by remember(id){mutableStateOf(Widgets.binding(ctx,id))}
                 Text("${kind.title} #$id")
+                if(kind!=WidgetKind.NEXT){
+                    var mode by remember(id){mutableIntStateOf(Widgets.theme(ctx,id))}
+                    Options(listOf("跟随系统","浅纸","深墨"),mode){mode=it;Widgets.setTheme(ctx,id,it)}
+                }
                 if(bound!=""&&book.terms.none{it.id==bound})Hint("绑定课表已删除，请重选。",true)
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
                     Chip("跟随当前",bound==""){Widgets.bind(ctx,id,"");bound=""}

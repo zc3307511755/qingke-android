@@ -1,1 +1,7 @@
-<ImageView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/schedule" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:contentDescription="@string/app_name"/>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/schedule" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:scaleType="fitXY" android:contentDescription="@string/app_name"/>
+    <ImageView android:id="@+id/schedule_night" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:visibility="gone" android:scaleType="fitXY" android:contentDescription="@string/app_name"/>
+</FrameLayout>

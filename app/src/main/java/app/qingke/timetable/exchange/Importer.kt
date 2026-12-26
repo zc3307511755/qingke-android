@@ -28,7 +28,7 @@ fun review(t:Term,drafts:List<Draft>,replace:Boolean):Report {
         val seen=courses.asSequence().filter{it.name==c.name && it.teacher==c.teacher && it.room==c.room &&
             it.weekday==c.weekday && it.start(t)==c.start(t) && it.end(t)==c.end(t)}.flatMap{it.weeks}.toSet()
         val weeks=c.weeks.filterNot{it in seen}
-        val fresh=if(weeks.isNotEmpty())c.copy(id=if(ids.add(c.id))c.id else newId(),weeks=weeks,
+        val fresh=if(weeks.isNotEmpty())c.copy(id=if(ids.add(c.id))c.id else newId(),weeks=weeks,instanceNotes=emptyMap(),
             group=courses.firstOrNull{it.name==c.name && it.teacher==c.teacher}?.group?:c.group) else null
         if(fresh!=null)courses+=fresh
         ImportRow(draft,duplicate=c.weeks.size-weeks.size,fresh=fresh)

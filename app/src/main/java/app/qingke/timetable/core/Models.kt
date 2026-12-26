@@ -62,7 +62,8 @@ data class Course(
     val color: Int = 0,
     val credit: String = "",
     val note: String = "",
-    val category: String = ""
+    val category: String = "",
+    val instanceNotes: Map<Int,String> = emptyMap()
 ) {
     fun start(term: Term) = if (customStart >= 0) customStart else term.periods[first - 1].start
     fun end(term: Term) = if (customEnd >= 0) customEnd else term.periods[last - 1].end
@@ -76,6 +77,7 @@ data class Course(
         weeks.distinct().size != weeks.size -> "周次重复"
         (customStart != -1 || customEnd != -1) && (customStart !in 0..1438 || customEnd !in (customStart + 1)..1439) -> "自定义时间不正确"
         teacher.length > 120 || room.length > 180 || note.length > 4096 || category.length > 60 || credit.length > 20 -> "课程字段过长"
+        instanceNotes.any { (week,text) -> week !in weeks || text.isBlank() || text.length>1000 } -> "本次备注的周次或内容无效"
         color !in 0..11 -> "未知颜色"
         else -> null
     }
@@ -89,7 +91,9 @@ data class Shift(
     val originalWeek: Int = 0,
     val first: Int = 0,
     val last: Int = 0,
-    val room: String? = null
+    val room: String? = null,
+    val customStart:Int? = null,
+    val customEnd:Int? = null
 ) {
     fun label(): String {
         val source = from.asDate().pretty()
@@ -212,6 +216,11 @@ fun Book.checked(): Book {
             require(parseDate(s.from)!=null && t.inTerm(s.from.asDate())) { "原日期不在学期内" }
             require(parseDate(s.to)!=null && t.inTerm(s.to.asDate())) { "目标日期不在学期内" }
             require(s.first==0 && s.last==0 || s.first in 1..t.periods.size && s.last in s.first..t.periods.size) { "调课节次已超出作息范围" }
+            if(s.customStart!=null || s.customEnd!=null) {
+                require(s.kind==ShiftKind.SINGLE && s.customStart!=null && s.customEnd!=null &&
+                    s.customStart in 0..1438 && s.customEnd in (s.customStart+1)..1439 &&
+                    t.courses.any { it.id==s.slot && s.originalWeek in it.weeks }) { "单次时间或原课无效" }
+            }
             if(s.kind==ShiftKind.SINGLE || s.kind==ShiftKind.CANCEL_ONE) require(s.slot in ids && s.originalWeek in 1..t.weekCount) { "调课记录不完整" }
         }
     }

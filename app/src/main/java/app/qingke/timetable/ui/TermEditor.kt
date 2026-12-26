@@ -37,7 +37,7 @@ import java.time.LocalDate
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     Chip("编辑"){ b.open(EditTerm(t)) }
-                    Chip("复制"){ b.open(EditTerm(t.copy(id=newId(),name=t.name.take(55)+" 副本"),true)) }
+                    Chip("复制"){ b.open(EditTerm(t.duplicate(),true)) }
                     if(book.terms.size>1)TextButton(onClick={confirm=t}) { Text("删除",color=colors.error) }
                 }
             }
@@ -47,7 +47,7 @@ import java.time.LocalDate
         Hint("点击课表名称即可切换。只为正在使用的课表安排课前提醒，个人日程在所有课表中共享。")
     }
     confirm?.let { t ->
-        Confirm("删除「${t.name}」？","将同时删除这张课表中的 ${t.courses.size} 个上课时段和调课记录。其他课表和个人日程会保留。",dismiss={confirm=null}) {
+        Confirm("删除「${t.name}」？","将同时删除这张课表中的 ${t.courses.size} 个上课时段、备注和调课记录。其他课表和个人日程会保留。",dismiss={confirm=null}) {
             b.remove("已删除课表",{ b.goWeek(it.active(),it.active().week(b.today)) }) { it.remove(t.id) }
         }
     }
