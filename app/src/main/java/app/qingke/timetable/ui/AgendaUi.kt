@@ -65,44 +65,57 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                 Box(Modifier.width(30.dp)){Action(Mark.Right,"下周"){b.date=date.plusWeeks(1)}}
             }
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=13.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-            Column{
-                focus?.let{FocusRow(b,t,it,courses)}
-                val waiting=courses.count{it.course.start(t)>b.minute}
-                val count=listOfNotNull("${courses.size} 次课",
-                    if(date==b.today && waiting>0)"待上 $waiting 堂" else null,
-                    if(events.isNotEmpty())"${events.size} 件事" else null).joinToString(" · ")
-                Box(Modifier.background(colors.surface.copy(alpha=if(t.style.photoVisible).9f else .48f),RoundedCornerShape(14.dp)).padding(horizontal=7.dp)){
-                    DateField(count,date,agenda=true){b.date=it}
-                }
-            }
-            if(times.isEmpty())Panel{
-                Text("这一天还没有安排",fontWeight=FontWeight.Bold)
-                Hint("切换日期查看课程，或记录一件想做的事。")
-                Chip("添加日程",true){b.open(EditAgenda(Agenda(date=date.toString()),true))}
-            }
-            times.forEach { time->
-                courses.filter{it.course.start(t)==time && it!=focus}.forEach{row->
-                    val c=row.course
-                    val palette=courseInk(c.color,t.style)
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface.copy(alpha=.93f)).clickable { b.details=listOf(row) }.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
-                        Text(timeText(time),color=colors.onSurface,fontWeight=FontWeight.Bold)
-                        Box(Modifier.padding(start=12.dp).size(4.dp,42.dp).background(palette.text,CircleShape))
-                        Column(Modifier.weight(1f).padding(start=16.dp)){
-                            Text(c.name+(if(row.ongoing(t,b.today,b.minute))" · 上课中" else "")+(if(row.moved)" · 调课" else ""),color=colors.onSurface,fontSize=17.sp,fontWeight=FontWeight.Bold)
-                            Text("至 ${timeText(c.end(t))}  ${c.room}  ${c.teacher}",color=muted,fontSize=13.sp)
-                        }
-                        Glyph(Mark.Right,tint=palette.text,size=18)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+            val listed=courses.filter{it!=focus}
+            val minutes=listed.sumOf{it.course.end(t)-it.course.start(t)}
+            val room=maxHeight.value-94f-(if(focus==null)0f else 72f)-events.size*86f-listed.size*10f
+            val spacing=if(events.isEmpty())listed.zipWithNext{a,z->
+                z.key to (z.course.start(t)-a.course.end(t)).coerceIn(0,90)
+            }.toMap() else emptyMap()
+            val rate=(room/(minutes+spacing.values.sum()).coerceAtLeast(1)).coerceAtLeast(0f)
+            val dayScroll=key(date){rememberScrollState()}
+            Column(Modifier.verticalScroll(dayScroll).padding(horizontal=16.dp,vertical=13.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                Column{
+                    focus?.let{FocusRow(b,t,it,courses)}
+                    val waiting=courses.count{it.course.start(t)>b.minute}
+                    val count=listOfNotNull("${courses.size} 次课",
+                        if(date==b.today && waiting>0)"待上 $waiting 堂" else null,
+                        if(events.isNotEmpty())"${events.size} 件事" else null).joinToString(" · ")
+                    Box(Modifier.background(colors.surface.copy(alpha=if(t.style.photoVisible).9f else .48f),RoundedCornerShape(14.dp)).padding(horizontal=7.dp)){
+                        DateField(count,date,agenda=true){b.date=it}
                     }
                 }
-                events.filter{(if(it.allDay)-1 else it.start)==time}.forEach{a->
-                    val done=date.toString() in a.done
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface.copy(alpha=.93f)).clickable{b.open(EditAgenda(a))}.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
-                        Checkbox(done,{b.commit(after={}){old->old.copy(agenda=old.agenda.map{if(it.id==a.id)it.checkDate(date) else it})}})
-                        Column(Modifier.weight(1f)){
-                            Text(a.title,fontWeight=FontWeight.Bold,color=if(done)muted else colors.onSurface,textDecoration=if(done)androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
-                            Hint((if(a.allDay)"全天" else "${timeText(a.start)}–${timeText(a.end)}")+"  "+a.repeat.title+"  "+a.place)
-                            if(a.note.isNotBlank())Hint(a.note)
+                if(times.isEmpty())Panel{
+                    Text("这一天还没有安排",fontWeight=FontWeight.Bold)
+                    Hint("切换日期查看课程，或记录一件想做的事。")
+                    Chip("添加日程",true){b.open(EditAgenda(Agenda(date=date.toString()),true))}
+                }
+                times.forEach { time->
+                    listed.filter{it.course.start(t)==time}.forEach{row->
+                        val c=row.course
+                        val palette=courseInk(c.color,t.style)
+                        val rest=(spacing[row.key]?:0)*rate
+                        val cardHeight=if(t.style.fitsScreen)((c.end(t)-time)*rate).coerceIn(74f,210f) else 74f
+                        Row(Modifier.fillMaxWidth().padding(top=if(t.style.fitsScreen)rest.coerceAtMost(96f).dp else 0.dp)
+                            .heightIn(min=cardHeight.dp).clip(RoundedCornerShape(18.dp)).background(colors.surface.copy(alpha=.93f)).clickable { b.details=listOf(row) }.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+                            Text(timeText(time),color=colors.onSurface,fontWeight=FontWeight.Bold)
+                            Box(Modifier.padding(start=12.dp).size(4.dp,42.dp).background(palette.text,CircleShape))
+                            Column(Modifier.weight(1f).padding(start=16.dp)){
+                                Text(c.name+(if(row.ongoing(t,b.today,b.minute))" · 上课中" else "")+(if(row.moved)" · 调课" else ""),color=colors.onSurface,fontSize=17.sp,fontWeight=FontWeight.Bold)
+                                Text("至 ${timeText(c.end(t))}  ${c.room}  ${c.teacher}",color=muted,fontSize=13.sp)
+                            }
+                            Glyph(Mark.Right,tint=palette.text,size=18)
+                        }
+                    }
+                    events.filter{(if(it.allDay)-1 else it.start)==time}.forEach{a->
+                        val done=date.toString() in a.done
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface.copy(alpha=.93f)).clickable{b.open(EditAgenda(a))}.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+                            Checkbox(done,{b.commit(after={}){old->old.copy(agenda=old.agenda.map{if(it.id==a.id)it.checkDate(date) else it})}})
+                            Column(Modifier.weight(1f)){
+                                Text(a.title,fontWeight=FontWeight.Bold,color=if(done)muted else colors.onSurface,textDecoration=if(done)androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                                Hint((if(a.allDay)"全天" else "${timeText(a.start)}–${timeText(a.end)}")+"  "+a.repeat.title+"  "+a.place)
+                                if(a.note.isNotBlank())Hint(a.note)
+                            }
                         }
                     }
                 }

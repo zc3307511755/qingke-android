@@ -32,7 +32,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
@@ -47,8 +46,17 @@ import androidx.compose.ui.platform.LocalWindowInfo
     val rows=remember(w,entries,t) { entries.filter { it.date in start..end } }
     val days=t.visibleDays(w,rows,b.expanded)
     val hidden=rows.count { it.date.dayOfWeek.value !in days }
-    val scroll=rememberScrollState()
-    val hints=remember(t,w,entries){t.weekHints(w,entries,rows)}
+    val hints=remember(t,w,entries){
+        t.weekHints(w,entries,rows).mapValues{(day,choices)->
+            val occupied=rows.filter{it.date.dayOfWeek.value==day}.toMutableList()
+            choices.filter{candidate->
+                val c=candidate.course
+                val free=occupied.none{it.course.start(t)<c.end(t) && c.start(t)<it.course.end(t)}
+                if(free)occupied.add(candidate)
+                free
+            }
+        }
+    }
     val window=LocalWindowInfo.current.containerSize
     val density=LocalDensity.current
     val small=window.width<360*density.density || density.fontScale>1.18f
@@ -76,7 +84,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
     Column(Modifier.fillMaxSize().padding(horizontal=inset)) {
         Row(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=if(short)0.dp else 4.dp),
             horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-            val huge=density.fontScale>1.45f
+            val huge=density.fontScale>1.45f || (small && density.fontScale>1.18f)
             Row(Modifier.clip(CircleShape).clickable { b.chooseWeek=true }.heightIn(min=48.dp),
                 verticalAlignment=Alignment.CenterVertically) {
                 Row(Modifier.border(1.dp,brand.copy(alpha=.27f),CircleShape)
@@ -151,31 +159,45 @@ import androidx.compose.ui.platform.LocalWindowInfo
             }
             HorizontalDivider(thickness=.6.dp,color=brand.copy(alpha=.09f))
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val base=(t.style.cellHeight*if(wideText)density.fontScale.coerceAtMost(2f) else 1f).dp
-                val count=t.periods.size
-                // Distribute a partial row of spare height without changing a manually chosen row size.
-                val fill=!wideText && t.style.cellHeight==Style().cellHeight &&
-                    maxHeight>base*count && maxHeight<base*(count+1)
-                val cell=if(fill)maxHeight/count else base
-                val total=cell*count
+                val height=maxHeight.value
+                val axis=remember(t,rows,hints,days,height,density.fontScale,b.fullHours){
+                    val visible=rows.filter{it.date.dayOfWeek.value in days}+days.flatMap{hints[it].orEmpty()}
+                    TimeAxis.week(t,visible,height,density.fontScale,b.fullHours)
+                }
+                val scroll=key(t.id,w,b.fullHours,axis.start,axis.end){rememberScrollState()}
                 Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                    Row(Modifier.fillMaxWidth().height(total).padding(end=5.dp)) {
-                        Column(Modifier.width(left).background(colors.surface.copy(alpha=.72f))) {
-                            t.periods.forEachIndexed { i,p->
-                                Column(Modifier.fillMaxWidth().height(cell).clip(RoundedCornerShape(6.dp)).clickable { b.open(Section.TIMES) },
-                                    horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                    Row(Modifier.fillMaxWidth().height(axis.height.dp).padding(end=5.dp)) {
+                        Box(Modifier.width(left).fillMaxHeight().background(colors.surface.copy(alpha=.72f))) {
+                            axis.ticks.forEach{p->
+                                val size=axis.span(p.start,p.end)
+                                val gap=p.number==0
+                                if(!gap || t.style.showTime && size>=32*density.fontScale){
                                     val active=current==w && b.minute in p.start until p.end
-                                    Text((i+1).toString(),color=if(active)brand else colors.onSurface,fontWeight=if(active)FontWeight.Bold else FontWeight.SemiBold,fontSize=13.sp,lineHeight=17.sp,maxLines=1)
-                                    if(t.style.showTime)Text(timeText(p.start),color=muted,fontSize=11.sp,lineHeight=14.sp,maxLines=1)
-                                    if(active && t.style.cellHeight>=48)Box(Modifier.padding(top=2.dp).size(13.dp,2.dp).background(brand,CircleShape))
-                                    if(t.style.showTime && t.style.cellHeight>=65)Text(timeText(p.end),color=muted,fontSize=11.sp,lineHeight=14.sp,maxLines=1)
+                                    Column(Modifier.offset(y=axis.y(p.start).dp).fillMaxWidth().height(size.dp)
+                                        .clip(RoundedCornerShape(6.dp)).clickable { b.open(Section.TIMES) },
+                                        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                                        if(!gap)Text(p.number.toString(),color=if(active)brand else colors.onSurface,
+                                            fontWeight=if(active)FontWeight.Bold else FontWeight.SemiBold,fontSize=13.sp,lineHeight=17.sp,maxLines=1)
+                                        val between=gap && p.start>axis.start && p.end<axis.end
+                                        if(t.style.showTime){
+                                            val label=when{
+                                                !between -> timeText(p.start)
+                                                p.start<=720 && p.end>=780 -> "午休"
+                                                else -> "课间"
+                                            }
+                                            Text(label,color=muted,fontSize=11.sp,lineHeight=14.sp,maxLines=1)
+                                        }
+                                        if(t.style.showTime && !between && (gap || size>=58*density.fontScale))
+                                            Text(timeText(p.end),color=muted,fontSize=11.sp,lineHeight=14.sp,maxLines=1)
+                                        if(active && !gap && size>=52*density.fontScale)Box(Modifier.padding(top=2.dp).size(13.dp,2.dp).background(brand,CircleShape))
+                                    }
                                 }
                             }
                         }
                         days.forEach { day ->
                             val date=t.date(w,day)
                             val items=rows.filter { it.date==date }
-                            Box(Modifier.weight(1f).fillMaxHeight()) { DayColumn(b,t,date,items,hints[day].orEmpty(),cell) }
+                            Box(Modifier.weight(1f).fillMaxHeight()) { DayColumn(b,t,date,items,hints[day].orEmpty(),axis) }
                         }
                     }
                 }
@@ -226,36 +248,34 @@ import androidx.compose.ui.platform.LocalWindowInfo
     }
 }
 
-@Composable private fun DayColumn(b:Board,t:Term,date:LocalDate,items:List<Lesson>,hints:List<Lesson>,cell:Dp) {
+@Composable private fun DayColumn(b:Board,t:Term,date:LocalDate,items:List<Lesson>,hints:List<Lesson>,axis:TimeAxis) {
     val day=date.dayOfWeek.value
     val grid=brand.copy(alpha=.078f)
     val todayFill=colors.primaryContainer.copy(alpha=.09f)
-    val n=t.periods.size
     val isToday=date==b.today
-    var selection by remember(date) {mutableStateOf<IntRange?>(null)}
-    Box(Modifier.fillMaxSize().drawGrid(cell,t.periods,grid,t.style.line,if(isToday)todayFill else Color.Transparent)
-        .pointerInput(t,date,items) {
-            var anchor=1
-            var y=0f
-            fun period()=(y/cell.toPx()).toInt().coerceIn(0,n-1)+1
+    var selection by remember(date,axis) {mutableStateOf<Course?>(null)}
+    Box(Modifier.fillMaxSize().drawGrid(axis,grid,t.style.line,if(isToday)todayFill else Color.Transparent)
+        .pointerInput(t,date,items,axis) {
+            var anchor=0f
             detectDragGesturesAfterLongPress(onDragStart={
-                y=it.y;anchor=period();selection=anchor..anchor
+                anchor=it.y/density
+                selection=axis.tapped(t,day,anchor)
             },onDragCancel={selection=null},onDragEnd={
-                selection?.let { b.open(EditCourse(t.newCourse(day,it.first,it.last))) }
+                selection?.let { b.open(EditCourse(it)) }
                 selection=null
-            }) { change,delta->
-                change.consume();y+=delta.y;selection=minOf(period(),anchor)..maxOf(period(),anchor)
+            }) { change,_->
+                change.consume()
+                selection=axis.dragged(t,day,anchor,change.position.y/density)
             }
         }
-        .pointerInput(t,date){
+        .pointerInput(t,date,axis){
             detectTapGestures { spot ->
-                val p=(spot.y/cell.toPx()).toInt().coerceIn(0,n-1)+1
-                b.open(EditCourse(t.newCourse(day,p,p)))
+                b.open(EditCourse(axis.tapped(t,day,spot.y/density)))
             }
         }) {
         hints.forEach{ item->
             val c=item.course
-            Column(Modifier.offset(y=cell*(c.first-1)).height(cell*(c.last-c.first+1)).fillMaxWidth().padding(2.dp)
+            Column(Modifier.offset(y=axis.y(c.start(t)).dp).height(axis.span(c.start(t),c.end(t)).dp).fillMaxWidth().padding(2.dp)
                 .clip(RoundedCornerShape(t.style.radius.dp)).background(colors.surfaceVariant.copy(alpha=.84f))
                 .clickable{b.goWeek(t,item.sourceWeek)}.padding(2.dp),horizontalAlignment=Alignment.CenterHorizontally,
                 verticalArrangement=Arrangement.Center){
@@ -264,13 +284,15 @@ import androidx.compose.ui.platform.LocalWindowInfo
                     maxLines=if(c.first==c.last)1 else 3,overflow=TextOverflow.Ellipsis)
             }
         }
-        selection?.let { Box(Modifier.offset(y=cell*(it.first-1)).height(cell*it.count()).fillMaxWidth().background(brand.copy(alpha=.33f))) }
-        blocks(items).forEach { group ->
-            val first=group.minOf { it.course.first }
-            val last=group.maxOf { it.course.last }
+        selection?.let {
+            val start=it.start(t)
+            Box(Modifier.offset(y=axis.y(start).dp).height(axis.span(start,it.end(t)).dp).fillMaxWidth().background(brand.copy(alpha=.33f))) }
+        t.timeBlocks(items).forEach { group ->
+            val first=group.minOf { it.course.start(t) }
+            val last=group.maxOf { it.course.end(t) }
             val c=group.first().course
             val style=t.style
-            val height=cell*(last-first+1)
+            val height=axis.span(first,last).dp
             val active=group.any{it.ongoing(t,b.today,b.minute)}
             val paint=courseInk(c.color,style,active)
             val past=style.dimPast && isToday && group.all{it.course.end(t)<=b.minute}
@@ -282,15 +304,15 @@ import androidx.compose.ui.platform.LocalWindowInfo
             val tag=when { group.size>1 -> "${group.size} 门"; group.first().moved -> "调课"; else -> "" }
             val font=style.font
             val scale=LocalDensity.current.fontScale
-            val lines=((height.value-8f)/(scale*(font+4))).toInt().coerceAtLeast(1)
+            val lines=((height.value-7f)/(scale*(font+4))).toInt().coerceAtLeast(1)
             val available=lines-if(tag.isNotEmpty() && lines>1)1 else 0
             val details=when{
-                lines<=2 && title.length>=4 -> 0
+                lines<=2 && title.length>=3 -> 0
                 detail.isBlank() || group.size>1 || available<2 -> 0
                 available>=5 -> 2
                 else -> 1
             }
-            Column(Modifier.offset(y=cell*(first-1)).height(height).fillMaxWidth().padding(horizontal=2.4.dp,vertical=if(short)1.5.dp else 3.dp)
+            Column(Modifier.offset(y=axis.y(first).dp).height(height).fillMaxWidth().padding(horizontal=2.4.dp,vertical=if(short)1.5.dp else 3.dp)
                 .alpha(if(past).71f else 1f).clip(shape)
                 .background(paint.fill.copy(alpha=if(active && style.paper.monochrome)1f else style.opacity/100f))
                 .border(if(active)1.7.dp else .65.dp,if(active)brand else brand.copy(alpha=.105f),shape)
@@ -318,12 +340,11 @@ import androidx.compose.ui.platform.LocalWindowInfo
                 }
             }
         }
-        if(isToday && t.style.nowLine)t.clockRow(b.minute)?.let{position->
+        if(isToday && t.style.nowLine && b.minute in axis.start until axis.end){
             val tint=if(t.style.paper.monochrome)brand else if(LocalDim.current)Color(0xFFFFB798) else Color(0xFFC14B35)
-            val onCard=items.any { position>it.course.first-1 && position<it.course.last } ||
-                hints.any { position>it.course.first-1 && position<it.course.last }
+            val onCard=(items+hints).any{b.minute in it.course.start(t) until it.course.end(t)}
             Canvas(Modifier.fillMaxSize().semantics{contentDescription="当前时间 ${timeText(b.minute)}"}){
-                val y=cell.toPx()*position
+                val y=axis.y(b.minute).dp.toPx()
                 if(onCard){
                     drawCircle(tint,3.dp.toPx(),Offset(size.width-3.dp.toPx(),y))
                 }else drawLine(tint,Offset(2.dp.toPx(),y),Offset(size.width,y),1.5.dp.toPx())
@@ -333,25 +354,19 @@ import androidx.compose.ui.platform.LocalWindowInfo
     }
 }
 
-private fun blocks(items:List<Lesson>):List<List<Lesson>> {
-    val out=mutableListOf<MutableList<Lesson>>()
-    var end=0
-    for(item in items.sortedBy { it.course.first }) {
-        if(item.course.first>end)out.add(mutableListOf())
-        out.last().add(item)
-        end=maxOf(end,item.course.last)
-    }
-    return out
-}
-
-private fun Modifier.drawGrid(cell:Dp,periods:List<Period>,grid:Color,show:Boolean,fill:Color)=this.then(Modifier.drawBehind {
+private fun Modifier.drawGrid(axis:TimeAxis,grid:Color,show:Boolean,fill:Color)=this.then(Modifier.drawBehind {
     drawRect(fill)
     if(show) {
         drawRect(grid,style=Stroke(width=.65.dp.toPx()))
-        repeat(periods.size-1) {
-            val y=(it+1)*cell.toPx()
-            val rest=periods[it+1].start-periods[it].end>=45
-            drawLine(grid,Offset(0f,y),Offset(size.width,y),(if(rest)1.dp else .55.dp).toPx())
+        for(tick in axis.ticks){
+            if(tick.number==0 && tick.end-tick.start>=30){
+                drawRect(grid.copy(alpha=.045f),Offset(0f,axis.y(tick.start).dp.toPx()),
+                    Size(size.width,axis.span(tick.start,tick.end).dp.toPx()))
+            }
+            if(tick.start>axis.start && (tick.number>0 || tick.end-tick.start>=30)){
+                val y=axis.y(tick.start).dp.toPx()
+                drawLine(grid,Offset(0f,y),Offset(size.width,y),.55.dp.toPx())
+            }
         }
     }
 })
@@ -370,6 +385,7 @@ private fun Modifier.drawGrid(cell:Dp,periods:List<Period>,grid:Color,show:Boole
             Hint("第 ${b.week} 周共有 $count 次课。点周数切周，点击日期查看日程，长按空格并拖动可选择连续节次。")
             NumberGrid(t.weekCount,listOf(b.week)){ b.goWeek(t,it) }
             if(current in 1..t.weekCount)Button(onClick={ b.goWeek(t,current) },Modifier.fillMaxWidth()){Text("回到本周 · 第 $current 周")}
+            if(t.style.fitsScreen)Toggle("显示全天作息",b.fullHours,"临时展开早晚空课，切周后恢复自适应"){b.fullHours=it;b.chooseWeek=false}
             Toggle("临时显示周六、周日",b.expanded,"切周后恢复课表设置"){b.expanded=it;b.chooseWeek=false}
             Menu(Mark.Calendar,"学期设置","开学日 ${t.startDate}  ·  共 ${t.weekCount} 周"){b.open(EditTerm(t))}
         }

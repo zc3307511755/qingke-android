@@ -145,7 +145,11 @@ import android.graphics.BitmapFactory
             Options(listOf("清新","柔和","浓彩","青绿"),s.palette){s=s.copy(palette=it)}
             fun range(x:Int,y:Int)=x.toFloat()..y.toFloat()
             Text("字号  ${s.font}");Slider(s.font.toFloat(),{s=s.copy(font=it.toInt())},valueRange=range(10,20))
-            Text("行高  ${s.cellHeight}");Slider(s.cellHeight.toFloat(),{s=s.copy(cellHeight=it.toInt())},valueRange=range(36,128))
+            Toggle("自适应高度",s.fitsScreen,"按本周上课时间铺满屏幕，课多时上下滚动"){s=s.copy(adaptiveHeight=it)}
+            if(!s.fitsScreen){
+                Text("每 45 分钟行高  ${s.cellHeight}")
+                Slider(s.cellHeight.toFloat(),{s=s.copy(cellHeight=it.toInt())},valueRange=range(32,128))
+            }
             Text("圆角  ${s.radius}");Slider(s.radius.toFloat(),{s=s.copy(radius=it.toInt())},valueRange=range(0,32))
         }
         Panel("显示内容"){

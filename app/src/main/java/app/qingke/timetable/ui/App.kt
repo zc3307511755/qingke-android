@@ -61,7 +61,7 @@ import kotlinx.coroutines.delay
     }
     QingTheme(dim) {
         Surface(Modifier.fillMaxSize()) {
-            var started by remember { mutableStateOf(!animateStart || !android.animation.ValueAnimator.areAnimatorsEnabled()) }
+            var started by remember(animateStart) { mutableStateOf(!animateStart || !android.animation.ValueAnimator.areAnimatorsEnabled()) }
             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(),contentAlignment=Alignment.TopCenter) {
                 val state=book
                 if(!board.loaded || state==null) {

@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
 private val artIds=listOf(R.drawable.paper_mist,R.drawable.paper_koi,R.drawable.paper_sea,R.drawable.paper_pine)
 private val artNames=listOf("远山","游鱼","晴海","松间","素纸")
 
-@Composable private fun paperBitmap(preset:Int,local:String="",small:Boolean=false):Bitmap? {
+@Composable internal fun paperBitmap(preset:Int,local:String="",small:Boolean=false):Bitmap? {
     val app=LocalContext.current.applicationContext
     return key(preset,local,small){
         val bitmap by produceState<Bitmap?>(null){

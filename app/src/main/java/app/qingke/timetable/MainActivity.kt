@@ -1,6 +1,8 @@
 package app.qingke.timetable
 
 import android.os.Bundle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -8,6 +10,14 @@ import androidx.activity.viewModels
 import app.qingke.timetable.ui.*
 
 class MainActivity:ComponentActivity() {
+    private companion object {
+        var firstActivity=true
+    }
+    private var showArrival by androidx.compose.runtime.mutableStateOf(false)
+    override fun onPause(){
+        showArrival=false
+        super.onPause()
+    }
     override fun onResume(){
         super.onResume()
         board.updates.resume()
@@ -16,6 +26,7 @@ class MainActivity:ComponentActivity() {
     }
     override fun onNewIntent(intent:android.content.Intent){
         super.onNewIntent(intent)
+        showArrival=false
         route(intent)
     }
     private fun route(i:android.content.Intent) {
@@ -36,6 +47,8 @@ class MainActivity:ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if(savedInstanceState==null) route(intent)
-        setContent { App(board,savedInstanceState==null && intent.action==android.content.Intent.ACTION_MAIN) }
+        showArrival=firstActivity && savedInstanceState==null && intent.action==android.content.Intent.ACTION_MAIN
+        firstActivity=false
+        setContent { App(board,showArrival) }
     }
 }

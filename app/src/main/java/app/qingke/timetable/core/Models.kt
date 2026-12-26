@@ -41,8 +41,11 @@ data class Style(
     val showCountdown: Boolean = true,
     val nowLine: Boolean = true,
     val dimPast: Boolean = true,
-    val paper: Paper = Paper()
-)
+    val paper: Paper = Paper(),
+    val adaptiveHeight: Boolean? = null
+){
+    val fitsScreen get()=adaptiveHeight ?: (cellHeight==57)
+}
 
 data class Course(
     val id: String = newId(),   // 同一门课程可有多个独立上课时段

@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">晴课</string>
-    <string name="changes_current">• 纸墨启动过渡与新学期引导。\n• 通知直达对应课程，新增下课提醒、提醒诊断与测试。\n• 正在上课时可手动开启本次追踪，随时停止。\n• 支持按校名、简称和域名搜索教务入口，增强三类教务表格解析。</string>
+    <string name="changes_current">• 纸墨启动动画增加停留和自然淡出，返回应用不重复播放。\n• 周课表按实际时刻和可用高度排布，保留课间、午休、自定义时段和手动行高。</string>
     <color name="icon_bg">#F8F7F3</color>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowNoTitle">true</item>

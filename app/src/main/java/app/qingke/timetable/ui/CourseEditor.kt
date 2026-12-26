@@ -69,7 +69,7 @@ import app.qingke.timetable.data.json
             }
             val clock=course.customStart>=0
             val ok=course.first in 1..t.periods.size && course.last in course.first..t.periods.size
-            Toggle("自定义具体时刻",clock,if(!clock && ok)"按作息表  ${course.timeRange(t)}" else "节次决定在网格中的位置"){ enabled ->
+            Toggle("自定义具体时刻",clock,if(!clock && ok)"按作息表  ${course.timeRange(t)}" else "按实际开始和结束时刻排布"){ enabled ->
                 val p=t.periods.getOrElse(course.first-1){ t.periods.first() }
                 val q=t.periods.getOrElse(course.last-1){p}
                 change(course.copy(customStart=if(enabled)p.start else -1,customEnd=if(enabled)q.end else -1))

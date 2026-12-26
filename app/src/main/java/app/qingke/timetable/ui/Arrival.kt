@@ -10,29 +10,53 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import app.qingke.timetable.R
+import kotlinx.coroutines.flow.first
 import app.qingke.timetable.core.*
 
 /** Purely visual. No timer gates loading, input or the first frame. */
 @Composable fun InkArrival(ready:Boolean,finish:()->Unit){
     val ink=remember{Animatable(0f)}
     val opacity=remember{Animatable(1f)}
-    LaunchedEffect(Unit){ink.animateTo(1f,tween(680,easing=FastOutSlowInEasing))}
-    LaunchedEffect(ready){
-        if(ready){
-            opacity.animateTo(0f,tween(760,easing=CubicBezierEasing(.78f,0f,.9f,.35f)))
-            finish()
-        }
+    val latestReady by rememberUpdatedState(ready)
+    LaunchedEffect(Unit){
+        ink.animateTo(1f,tween(720,easing=FastOutSlowInEasing))
+        // Keep the full mark legible. The underlying timetable can load throughout.
+        snapshotFlow{latestReady}.first{it}
+        opacity.animateTo(0f,tween(480,delayMillis=600,easing=FastOutSlowInEasing))
+        finish()
     }
-    Box(Modifier.fillMaxSize().graphicsLayer{alpha=opacity.value}.background(colors.background),
+    Box(Modifier.fillMaxSize().graphicsLayer{alpha=opacity.value}.background(colors.background)
+        .pointerInput(Unit){detectTapGestures{finish()}},
         contentAlignment=Alignment.Center){
         Canvas(Modifier.fillMaxSize()){
             val step=7.dp.toPx()
             val line=androidx.compose.ui.graphics.Color.Gray.copy(alpha=.09f)
             for(i in 0..(size.width/step).toInt())drawLine(line,androidx.compose.ui.geometry.Offset(i*step,0f),androidx.compose.ui.geometry.Offset(i*step,size.height))
             for(i in 0..(size.height/step).toInt())drawLine(line,androidx.compose.ui.geometry.Offset(0f,i*step),androidx.compose.ui.geometry.Offset(size.width,i*step))
+        }
+        paperBitmap(KOI,small=true)?.let{fish->
+            // Remove the baked-in warm paper using luminance, keeping the grid visible.
+            val tint=brand
+            val inkMask=remember(tint){
+                ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+                    0f,0f,0f,0f,tint.red*255f,
+                    0f,0f,0f,0f,tint.green*255f,
+                    0f,0f,0f,0f,tint.blue*255f,
+                    -.299f,-.587f,-.114f,0f,248f)))
+            }
+            Image(remember(fish){fish.asImageBitmap()},null,Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth(.82f).fillMaxHeight(.46f).graphicsLayer{
+                    alpha=ink.value*.58f
+                    translationY=(1-ink.value)*12.dp.toPx()
+                },colorFilter=inkMask,contentScale=androidx.compose.ui.layout.ContentScale.Fit,alignment=Alignment.BottomCenter)
         }
         Icon(painterResource(R.drawable.ic_qingke),null,
             Modifier.widthIn(max=200.dp).fillMaxWidth().aspectRatio(3.8f)

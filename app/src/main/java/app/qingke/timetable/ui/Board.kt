@@ -75,6 +75,7 @@ class Board(application:Application):AndroidViewModel(application) {
         private set
     var details by mutableStateOf<List<Lesson>>(emptyList())
     var chooseWeek by mutableStateOf(false)
+    var fullHours by mutableStateOf(false)
     var expanded by mutableStateOf(false)
     var loaded by mutableStateOf(false)
         private set
@@ -194,7 +195,7 @@ class Board(application:Application):AndroidViewModel(application) {
     }
     fun open(page:Page) { paper=null; undo=null; details=emptyList();chooseWeek=false;pages.add(page) }
     fun back() { if(!busy && pages.isNotEmpty())(pages.removeAt(pages.lastIndex) as? Preview)?.close() }
-    fun goWeek(term:Term,w:Int) { week=w.coerceIn(1,term.weekCount);expanded=false;chooseWeek=false }
+    fun goWeek(term:Term,w:Int) { week=w.coerceIn(1,term.weekCount);expanded=false;fullHours=false;chooseWeek=false }
     fun home(term:Term,w:Int=term.week(today)) {
         pages.filterIsInstance<Preview>().forEach{it.close()}
         pages.clear();details=emptyList();tab=1;goWeek(term,w)
