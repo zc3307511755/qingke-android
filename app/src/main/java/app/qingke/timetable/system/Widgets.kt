@@ -44,7 +44,7 @@ open class Widgets:AppWidgetProvider(){
             ReminderReceiver.reload(c)
         }
         fun binding(c:Context,id:Int)=c.getSharedPreferences("widgets",0).getString(id.toString(),"").orEmpty()
-        fun drawAll(c:Context,book:Book) {
+        @Synchronized fun drawAll(c:Context,book:Book) {
             val manager=AppWidgetManager.getInstance(c)
             val widgets=all(c)
             var at=LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -57,7 +57,7 @@ open class Widgets:AppWidgetProvider(){
                 if(kind==WidgetKind.NEXT){
                     val locked=options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY)==AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
                     val (next,target)=NextWidget.renderClock(c,id,term,locked,now,c.exactOK(),
-                        options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,120))
+                        options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,120),book.prefs.advance)
                     if(target!=null)at=minOf(at,target)
                     manager.updateAppWidget(id,next)
                     continue
@@ -144,7 +144,7 @@ open class Widgets:AppWidgetProvider(){
                         val start=if(week)65f else 54f
                         val time=if(week)weekdays[row.date.dayOfWeek.value-1]+" "+timeText(r.start(t)) else timeText(r.start(t))
                         label(time,9f,baseline,11f,start-10,muted,true)
-                        label(if(width<200)r.name else "${r.name}  ${r.room}",start,baseline,13f,width-start-7f,
+                        label(if(width<200 || !t.style.showRoom)r.name else "${r.name}  ${r.room}",start,baseline,13f,width-start-7f,
                             paintFor(r.color,t.style.palette,dark,t.style.paper.monochrome).text.toArgb(),true)
                     }
                     return bmp
@@ -193,7 +193,7 @@ open class Widgets:AppWidgetProvider(){
                                 lines+=text.take(n) to true
                                 text=text.drop(n)
                             }
-                            if(lines.size<lineCount && r.room.isNotBlank())lines+=r.room to false
+                            if(lines.size<lineCount && t.style.showRoom && r.room.isNotBlank())lines+=r.room to false
                         }
                         c.save()
                         c.clipRect(x,top,x+dx-2,bottom)

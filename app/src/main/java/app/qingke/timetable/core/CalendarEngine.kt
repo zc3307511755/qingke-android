@@ -78,7 +78,7 @@ fun Book.alerts(now: LocalDateTime): List<Alert> {
         val at=row.start(table).minusMinutes(prefs.advance.toLong())
         val end=row.end(table)
         if(at<now && (!prefs.endReminder || end<now))continue
-        val info=listOf(row.course.timeRange(table),row.course.room,row.course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
+        val info=listOf(row.course.timeRange(table),row.course.visibleRoom(table),row.course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
         if(at>=now)out+=Alert("c-${table.id}-${row.key}",at,row.course.name,info,starts=row.start(table),lesson=row)
         if(prefs.endReminder && end>=now)out+=Alert("end-${table.id}-${row.key}",end,"下课 · ${row.course.name}",info,
             starts=row.start(table),lesson=row,finish=true)

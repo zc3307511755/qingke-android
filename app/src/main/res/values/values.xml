@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">晴课</string>
-    <string name="changes_current">• 在底部胶囊一键追踪上课进度，重叠课程可选择，课间提示下一间教室。\n• 课程通知按实际下课时间倒计时，支持停止追踪。\n• 提醒诊断可查看 Android 实时通知状态。vivo／iQOO 原子岛专用场景尚未获批。</string>
+    <string name="changes_current">• 追踪中的课程与下一节课组件同步，重叠时可切换。\n• 下课前预告下一堂，短课间突出教室，长空档显示开课时间。\n• 课程详情可查实时通知，vivo／iQOO 可对照记录实际显示。专用原子岛场景尚未获批。</string>
     <color name="icon_bg">#F8F7F3</color>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowNoTitle">true</item>

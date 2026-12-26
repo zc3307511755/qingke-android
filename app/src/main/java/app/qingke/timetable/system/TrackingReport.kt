@@ -9,12 +9,25 @@ enum class Presentation(val label:String){
 }
 
 fun isVivoDevice(brand:String,manufacturer:String)=listOf(brand,manufacturer).any{
-    it.equals("vivo",true) || it.equals("iqoo",true)
+    it.trim().equals("vivo",true) || it.trim().equals("iqoo",true)
 }
 
 data class TrackingReport(
     val actual:Presentation,val requested:Boolean,val permitted:Boolean,val structure:Boolean?,val channelLevel:Int?
 ){
+    fun advice(enabled:Boolean,api:Int=Build.VERSION.SDK_INT):String=when{
+        !enabled || channelLevel==NotificationManager.IMPORTANCE_NONE -> "通知已关闭 · 请在系统通知设置中允许晴课和课程提醒。"
+        actual==Presentation.IDLE -> "上课后点「追踪」，再回到桌面观察状态栏。"
+        actual==Presentation.UNKNOWN -> "暂无法确认 · 请下拉查看通知，稍后点刷新。"
+        actual==Presentation.PROMOTED -> "系统已提升 · 回桌面查看倒计时，轻点胶囊可查看详情。"
+        api<36 -> "普通通知 · 当前系统可下拉查看倒计时。"
+        channelLevel==NotificationManager.IMPORTANCE_MIN -> "普通通知 · 请检查课程通知类别的重要程度。"
+        !permitted -> "普通通知 · 实时通知未开放或已关闭，请检查系统设置。"
+        structure==false -> "普通通知 · 系统未通过实时样式检查，请下拉查看。"
+        !requested -> "普通通知 · 可停止后重新追踪本堂课，再检查状态。"
+        else -> "普通通知 · 系统暂未提升这条通知，下拉仍可查看倒计时。"
+    }
+
     fun lines(enabled:Boolean):List<String>{
         val level=when(channelLevel){
             null -> "首次使用时创建"
@@ -38,4 +51,24 @@ data class TrackingReport(
         )+if(isVivoDevice(Build.BRAND,Build.MANUFACTURER))
             listOf("OriginOS 原子岛 · 晴课未获专用场景授权。请以手机实际显示为准。") else emptyList()
     }
+}
+
+/** Local observations are explicit user reports, never inferred from Android flags. */
+enum class VisibleSurface(val title:String){
+    ISLAND("原子岛"),CHIP("状态栏胶囊"),SHADE("仅通知栏"),NONE("没有看到")
+}
+
+fun TrackingReport.observation(enabled:Boolean):String=when{
+    !enabled -> "通知已关闭"
+    actual==Presentation.IDLE -> "未追踪"
+    actual==Presentation.UNKNOWN -> "暂无法确认"
+    else -> (if(requested)"已请求" else "未请求")+" · "+actual.label
+}
+
+fun TrackingReport.summary(enabled:Boolean,history:List<String>,observed:VisibleSurface?):String {
+    val recent=(history+observation(enabled)).fold(emptyList<String>()){acc,value->
+        if(acc.lastOrNull()==value)acc else acc+value
+    }.takeLast(6)
+    return (lines(enabled)+listOf("本次查看 · "+recent.joinToString(" → "),
+        "用户目测 · "+(observed?.title?:"未记录"))).joinToString("\n")
 }

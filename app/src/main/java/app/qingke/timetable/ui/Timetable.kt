@@ -209,7 +209,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
         }
         if(!short && t.courses.isNotEmpty()){
             if(current==w){
-                focusLesson(b,t,entries)?.let{
+                val focus=focusLesson(b,t,entries)
+                if(focus==null)EndOfDay(b,t,rows)
+                focus?.let{
                     Box(Modifier.padding(horizontal=3.dp).padding(top=9.dp)){FocusRow(b,t,it,rows)}
                 }
             }else if(current in 1..t.weekCount){

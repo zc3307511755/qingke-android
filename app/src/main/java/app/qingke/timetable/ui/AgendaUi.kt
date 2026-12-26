@@ -77,6 +77,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             Column(Modifier.verticalScroll(dayScroll).padding(horizontal=16.dp,vertical=13.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Column{
                     focus?.let{FocusRow(b,t,it,courses)}
+                    if(date==b.today && focus==null)EndOfDay(b,t,courses)
                     val waiting=courses.count{it.course.start(t)>b.minute}
                     val count=listOfNotNull("${courses.size} 次课",
                         if(date==b.today && waiting>0)"待上 $waiting 堂" else null,
@@ -102,7 +103,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                             Box(Modifier.padding(start=12.dp).size(4.dp,42.dp).background(palette.text,CircleShape))
                             Column(Modifier.weight(1f).padding(start=16.dp)){
                                 Text(c.name+(if(row.ongoing(t,b.today,b.minute))" · 上课中" else "")+(if(row.moved)" · 调课" else "")+(if(row.instanceNote.isNotBlank())" · 备注" else ""),color=colors.onSurface,fontSize=17.sp,fontWeight=FontWeight.Bold)
-                                Text("至 ${timeText(c.end(t))}  ${c.room}  ${c.teacher}",color=muted,fontSize=13.sp)
+                                Text("至 ${timeText(c.end(t))}  ${c.visibleRoom(t)}  ${c.teacher}",color=muted,fontSize=13.sp)
                             }
                             Glyph(Mark.Right,tint=palette.text,size=18)
                         }

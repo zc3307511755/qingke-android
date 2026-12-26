@@ -16,42 +16,60 @@ enum class WidgetKind(val title:String,val provider:Class<out Widgets>){
 
 class NextWidget:Widgets(){
     companion object {
-        fun renderClock(ctx:Context,id:Int,t:Term?,locked:Boolean,now:Long,exact:Boolean,height:Int=120):Pair<RemoteViews,Long?>{
+        fun renderClock(ctx:Context,id:Int,t:Term?,locked:Boolean,now:Long,exact:Boolean,height:Int=120,lead:Int=20):Pair<RemoteViews,Long?>{
             val views=RemoteViews(ctx.packageName,R.layout.widget_next)
             val zone=ZoneId.systemDefault()
             val local=Instant.ofEpochMilli(now).atZone(zone)
             val date=local.toLocalDate()
             val minute=local.hour*60+local.minute
             val rows=t?.lessons().orEmpty()
-            val item=t?.nextLesson(rows,date,minute)
+            val tracked=ctx.getSharedPreferences("alarms",0).getString("tracking",null)
+            val moment=t?.moment(rows,date,minute,tracked,lead)
+            val item=moment?.item
             val clock=if(t!=null && item!=null)t.clockFor(item,date,minute,rows,zone) else null
             val target=clock?.at?.takeIf{item?.date==date && it>now}
-            val ticking=target!=null && exact
+            val ticking=!locked && target!=null && exact && moment?.resting!=true &&
+                !(moment?.conflict==true && clock?.active==true) && t?.style?.showCountdown==true
+            val refresh=moment?.nextChange?.let{date.atStartOfDay().plusMinutes(it.toLong()).atZone(zone).toInstant().toEpochMilli()}
             val label=when{
-                clock==null -> "晴课"
+                locked || clock==null -> "晴课"
+                moment?.resting==true -> "下次上课 · "+timeText(item!!.course.start(t!!))
+                moment?.conflict==true && clock.active -> "点开课表选择课程"
+                moment?.pinned==true -> if(ticking)"追踪中 · 距下课" else "追踪中"
                 ticking -> clock.caption
                 clock.active -> "上课中"
                 item?.date==date -> "下一节课"
                 else -> clock.caption
             }
+            val tall=height>=178 && t!=null && !locked
             val title=when{
                 t==null -> "请重新绑定课表"
                 item==null -> "暂无后续课程"
                 locked -> "解锁查看课程"
+                moment?.conflict==true -> moment.conflictTitle
+                !tall && moment?.preview!=null -> listOf(item.course.name,item.course.visibleRoom(t)).filter{it.isNotBlank()}.joinToString(" · ")
                 else -> item.course.name
             }
             val detail=when{
                 t==null || locked -> "晴课"
                 item==null -> t.name
-                else -> listOf(item.course.timeRange(t),item.course.room).filter{it.isNotBlank()}.joinToString("  ·  ")
+                moment?.conflict==true -> if(clock?.active==true)"选择后同步本堂进度" else timeText(item.course.start(t))
+                !tall && moment?.preview!=null -> moment.preview
+                moment?.place!=null -> moment.place+"  ·  "+item.course.timeRange(t)
+                else -> listOf(item.course.timeRange(t),item.course.visibleRoom(t)).filter{it.isNotBlank()}.joinToString("  ·  ")
             }
-            val tall=height>=178 && t!=null && !locked
             if(tall){
-                val following=rows.firstOrNull{it!=item && (it.date>date || it.date==date && it.course.start(t)>minute)}
+                val following=moment?.following?.firstOrNull()
                 views.setTextViewText(R.id.clock_top,"${date.pretty()}  ·  ${t.name}")
-                val summary=if(following==null)"暂无后续安排" else {
-                    val day=if(following.date==date)"随后" else following.date.pretty()
-                    "$day  ${timeText(following.course.start(t))}  ${following.course.name}"
+                val summary=when{
+                    moment?.preview!=null -> moment.preview
+                    moment?.conflict==true -> "点击进入课表"
+                    following==null -> "暂无后续安排"
+                    moment.following.size>1 -> "下一时段有 ${moment.following.size} 门"
+                    else -> {
+                        val day=if(following.date==date)"随后" else following.date.pretty()
+                        "$day  ${timeText(following.course.start(t))}  ${following.course.name}"
+                    }
                 }
                 views.setTextViewText(R.id.clock_follow,summary)
             }
@@ -68,7 +86,7 @@ class NextWidget:Widgets(){
             views.setChronometerCountDown(R.id.clock_timer,true)
             views.setChronometer(R.id.clock_timer,SystemClock.elapsedRealtime()+((target?:now)-now),null,ticking)
             views.setOnClickPendingIntent(R.id.clock_card,openApp(ctx,id,if(t==null)2 else 1,t?.id.orEmpty()))
-            return views to target
+            return views to (refresh?:target)
         }
     }
 }

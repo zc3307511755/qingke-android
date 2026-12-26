@@ -13,6 +13,8 @@ import app.qingke.timetable.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
 
 class TrackAction:BroadcastReceiver(){
     override fun onReceive(context:Context,intent:Intent){
@@ -61,7 +63,8 @@ object LessonNotice{
             .putExtra("at",at),flags)
     fun description(t:Term,l:Lesson)=buildString{
         appendLine("${l.date.pretty()}  ·  ${l.course.timeRange(t)}  ${if(l.course.customStart>=0)"自定义" else l.course.periodText()}")
-        append(l.course.room.ifBlank{"地点待定"})
+        if(t.style.showRoom)append(l.course.room.ifBlank{"地点待定"})
+        else append("课程详情")
         if(l.course.teacher.isNotBlank())append("  ·  ${l.course.teacher}")
         if(l.moved)append("  ·  已调课")
     }
@@ -128,13 +131,27 @@ object LessonNotice{
         return TrackingReport(actual,requested,permitted,structural,level)
     }
 
+    private val widgets=CoroutineScope(Dispatchers.IO)
+    private fun redraw(ctx:Context){
+        val app=ctx.applicationContext
+        widgets.launch{runCatching{
+            if(Widgets.all(app).any{it.second==WidgetKind.NEXT}){
+                val store=Store.get(app)
+                store.load()
+                store.state.value?.let{Widgets.drawAll(app,it)}
+            }
+        }}
+    }
+
     @Synchronized fun stop(ctx:Context,token:String?=null){
         if(token!=null && token!=state(ctx).getString("token",null))return
+        val hadTrack=state(ctx).contains(tracking)
         state(ctx).edit{
             remove(tracking);remove("token");remove("until");remove("promotable");remove("promotionRequested")
         }
         manager(ctx).cancel(tag,id)
         ctx.getSystemService(AlarmManager::class.java).cancel(tickIntent(ctx))
+        if(hadTrack)redraw(ctx)
     }
 
     /** Called only from an explicit action on an ongoing class. */
@@ -143,17 +160,43 @@ object LessonNotice{
         val now=System.currentTimeMillis()
         if(!ctx.notificationsOK() || book.liveTarget(l.trackingKey(t),now)!=l)return false
         ensureChannel(ctx)
-        post(ctx,t,l,now,newId(),true)
+        post(ctx,t,l,now,newId(),true,display(t,l,now))
+        redraw(ctx)
         true
     }.getOrDefault(false)
 
-    private fun post(ctx:Context,t:Term,l:Lesson,now:Long,token:String,initial:Boolean){
+    private data class Display(val detail:String,val next:Long?)
+    private fun display(t:Term,l:Lesson,now:Long):Display{
+        val zone=ZoneId.systemDefault()
+        val local=Instant.ofEpochMilli(now).atZone(zone)
+        val moment=t.moment(t.lessons(),local.toLocalDate(),local.hour*60+local.minute,l.trackingKey(t))
+        // Some promoted cards only render two lines. Put the destination before optional metadata.
+        val detail=if(moment.preview==null)description(t,l) else {
+            val current=listOf(l.course.timeRange(t),l.course.visibleRoom(t),if(l.moved)"已调课" else "")
+            current.filter{it.isNotBlank()}.joinToString(" · ")+"\n"+moment.preview
+        }
+        val next=moment.nextChange?.let{l.date.atStartOfDay().plusMinutes(it.toLong()).atZone(zone).toInstant().toEpochMilli()}
+        return Display(detail,next)
+    }
+
+    private fun schedule(ctx:Context,window:LessonWindow,now:Long,display:Display){
+        // Use non-waking alarms. The chronometer and expiry are managed by Android.
+        val at=minOf(window.nextTick(now)?:window.end,display.next?.takeIf{it>now}?:window.end)
+        val am=ctx.getSystemService(AlarmManager::class.java)
+        val pi=tickIntent(ctx)
+        if(ctx.exactOK()){
+            try{am.setExact(AlarmManager.RTC,at,pi);return}catch(_:SecurityException){ /* permission changed */ }
+        }
+        am.set(AlarmManager.RTC,at,pi)
+    }
+
+    private fun post(ctx:Context,t:Term,l:Lesson,now:Long,token:String,initial:Boolean,display:Display){
         val window=l.window(t)
         val unpin=PendingIntent.getBroadcast(ctx,0,Intent(ctx,TrackAction::class.java)
             .setData(uri("unpin",token)),flags)
-        val line=listOf(l.course.room,l.course.timeRange(t)).filter{it.isNotBlank()}.joinToString(" · ")
+        val line=listOf(l.course.visibleRoom(t),l.course.timeRange(t)).filter{it.isNotBlank()}.joinToString(" · ")
         val builder=base(ctx).setContentTitle(l.course.name).setContentText(line)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(description(t,l)))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(display.detail))
             .setWhen(window.end).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
             .setSubText("距下课").setTimeoutAfter((window.end-now).coerceAtLeast(1)).setOngoing(true)
             .setProgress(100,window.percent(now),false)
@@ -182,10 +225,7 @@ object LessonNotice{
         val ordinary="c-${t.id}-${l.key}"
         nm.cancel(ordinary,ordinary.hashCode())
         nm.cancel("live:$ordinary",ordinary.hashCode())
-        val am=ctx.getSystemService(AlarmManager::class.java)
-        val next=window.nextTick(now)
-        // RTC never wakes a sleeping phone. Notification timeout is independent of these updates.
-        am.set(AlarmManager.RTC,next?:window.end,tickIntent(ctx))
+        schedule(ctx,window,now,display)
     }
 
     @Synchronized fun reconcile(ctx:Context,book:Book,allowed:Boolean,now:Long){
@@ -197,12 +237,13 @@ object LessonNotice{
         val note=runCatching{current(ctx)}.getOrElse{return}?:return stop(ctx)
         val t=book.active()
         val window=lesson.window(t)
+        val display=display(t,lesson,now)
         if(note.`when`!=window.end || note.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()!=lesson.course.name ||
-            note.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()!=description(t,lesson) ||
+            note.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()!=display.detail ||
             note.extras.getInt(Notification.EXTRA_PROGRESS)!=window.percent(now) ||
             prefs.getBoolean("promotionRequested",false) && !supportsChip(ctx)){
-            runCatching{post(ctx,t,lesson,now,token,false)}.onFailure{stop(ctx)}
-        }
+            runCatching{post(ctx,t,lesson,now,token,false,display)}.onFailure{stop(ctx)}
+        }else schedule(ctx,window,now,display)
     }
 
     fun isProgress(intent:Intent)=intent.action==tick

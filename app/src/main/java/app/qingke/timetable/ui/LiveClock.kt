@@ -63,10 +63,16 @@ import app.qingke.timetable.system.*
 
 @Composable internal fun focusLesson(b:Board,t:Term,items:List<Lesson>):Lesson?{
     val key=trackedKey()
-    val current=t.inProgress(items,b.today,b.minute)
-    if(current.isNotEmpty())return current.find{it.trackingKey(t)==key}?:current.first()
-    val next=t.nextLesson(items,b.today,b.minute)
-    return next?.takeIf{it.date==b.today || items.none{row->row.date==b.today}}
+    val state=remember(t,items,b.today,b.minute,key){t.moment(items,b.today,b.minute,key)}
+    return state.item?.takeIf{it.date==b.today || items.none{row->row.date==b.today}}
+}
+
+@Composable internal fun EndOfDay(b:Board,t:Term,rows:List<Lesson>){
+    if(!t.style.showCountdown || !t.moment(rows,b.today,b.minute,null).justEnded)return
+    var visible by remember(b.today,b.minute){mutableStateOf(true)}
+    LaunchedEffect(b.today,b.minute){delay(5000);visible=false}
+    if(visible)Text("今日课程已结束",Modifier.fillMaxWidth().padding(vertical=10.dp),
+        color=brand,textAlign=TextAlign.Center,fontWeight=FontWeight.Bold)
 }
 
 @Composable fun FocusRow(b:Board,t:Term,item:Lesson,rows:List<Lesson>){
@@ -74,25 +80,35 @@ import app.qingke.timetable.system.*
     val clock=remember(t,item,b.today,b.minute,rows){ t.clockFor(item,b.today,b.minute,rows) }
     val c=item.course
     val sameDay=item.date==b.today
-    val live=t.style.showCountdown && sameDay
-    val room=c.room.takeIf{t.style.showRoom && it.isNotBlank()}
-    val active=remember(t,rows,b.today,b.minute){t.inProgress(rows,b.today,b.minute)}
-    val conflict=active.size>1
+    val book=b.data.value?:return
     val key=trackedKey()
-    val pinned=clock.active && item.trackingKey(t)==key
-    val nextLabel=t.breakLabel(item,rows,b.today,b.minute)
+    val moment=remember(t,rows,b.today,b.minute,key,book.prefs.advance){
+        t.moment(rows,b.today,b.minute,key,book.prefs.advance)
+    }
+    val active=moment.active
+    val conflict=moment.conflict
+    val pinned=moment.pinned
+    val nextLabel=moment.place
+    val live=t.style.showCountdown && sameDay && !moment.resting && !(clock.active && conflict)
+    val room=c.visibleRoom(t)
     val heading=when{
+        conflict -> if(clock.active)"选择后同步进度" else "点开查看课程"
         pinned -> "追踪中"
-        conflict -> "同时 ${active.size} 门"
         clock.active -> "上课中"
-        nextLabel!=null -> nextLabel
+        nextLabel!=null -> c.name
+        moment.phase==PhaseOfDay.BREAK -> "课间"
+        moment.resting -> c.name
         sameDay -> "下一节"
         else -> clock.caption
     }
-    val title=if(nextLabel!=null && room!=null && nextLabel.endsWith(room))c.name else listOfNotNull(c.name,room).joinToString(" · ")
-    val remaining=if(clock.remaining>0)"待上 ${clock.remaining} 堂" else "今日最后一堂"
+    val title=when{
+        conflict->moment.conflictTitle
+        nextLabel!=null->nextLabel
+        moment.resting->listOf(timeText(c.start(t)),c.name,room).filter{it.isNotBlank()}.joinToString(" · ")
+        else->listOf(c.name,room).filter{it.isNotBlank()}.joinToString(" · ")
+    }
+    val remaining=if(conflict)moment.conflictTitle else if(clock.remaining>0)"待上 ${clock.remaining} 堂" else "今日最后一堂"
     val shape=RoundedCornerShape(if(live)24.dp else 18.dp)
-    val book=b.data.value?:return
     val mutedDay=item.date.toString() in book.prefs.muteDates
     var choosing by remember(active){mutableStateOf(false)}
     fun track(l:Lesson){
@@ -104,7 +120,7 @@ import app.qingke.timetable.system.*
             items(active.size){i->
                 val option=active[i]
                 TextButton(onClick={choosing=false;track(option)},modifier=Modifier.fillMaxWidth()){
-                    Text("${option.course.name}  ${option.course.room}\n${option.course.timeRange(t)}  ${option.course.teacher}",Modifier.weight(1f))
+                    Text("${option.course.name}  ${option.course.visibleRoom(t)}\n${option.course.timeRange(t)}  ${option.course.teacher}",Modifier.weight(1f))
                 }
             }
         }},confirmButton={TextButton(onClick={choosing=false}){Text("取消")}})
@@ -112,12 +128,12 @@ import app.qingke.timetable.system.*
         .background(colors.surface.copy(alpha=.95f))
         .border(.7.dp,brand.copy(alpha=.14f),shape)
         .semantics{if(sameDay)stateDescription=remaining}
-        .clickable{b.details=if(conflict)active else listOf(item)}
+        .clickable{b.details=if(moment.choices.size>1)moment.choices else listOf(item)}
         .padding(start=12.dp,end=9.dp,top=7.dp,bottom=7.dp)){
         val scale=androidx.compose.ui.platform.LocalDensity.current.fontScale
         val compact=maxWidth<315.dp || scale>1.16f
-        val canTrack=live && clock.active && !mutedDay
-        val showRing=!compact && (!canTrack || maxWidth>=358.dp)
+        val canTrack=t.style.showCountdown && clock.active && !mutedDay
+        val showRing=!conflict && !compact && moment.preview==null && (!canTrack || maxWidth>=358.dp)
         val stack=live && (scale>1.25f || maxWidth<278.dp || (canTrack && compact))
         val needHours=clock.at-System.currentTimeMillis()>3_599_000L
         @Composable fun countdown(){
@@ -138,33 +154,43 @@ import app.qingke.timetable.system.*
             }
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
                 Text(title,fontSize=15.sp,lineHeight=20.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                val detail="$heading  ${c.timeRange(t)}"
+                val detail=when{
+                    conflict -> heading
+                    moment.resting -> "长课间 · ${c.timeRange(t)}"
+                    else -> "$heading  ${c.timeRange(t)}"
+                }
                 BoxWithConstraints(Modifier.fillMaxWidth()){
                     val textStyle=LocalTextStyle.current.copy(fontSize=12.sp,lineHeight=16.sp)
                     val measure=rememberTextMeasurer()
                     fun fits(value:String)=measure.measure(value,style=textStyle,maxLines=1,softWrap=false).size.width<=constraints.maxWidth
                     val extended="$detail  ·  $remaining"
                     val label=when {
+                        moment.preview!=null -> moment.preview
+                        nextLabel!=null -> heading
+                        conflict -> detail
                         sameDay && fits(extended) -> extended
                         live && !fits(detail) -> heading
                         else -> detail
                     }
-                    Text(label,style=textStyle,color=muted,maxLines=2,overflow=TextOverflow.Ellipsis)
+                    Text(label,style=textStyle,color=if(moment.preview!=null)brand else muted,maxLines=if(moment.preview!=null)3 else 2,overflow=TextOverflow.Ellipsis)
                 }
                 if(stack)countdown()
             }
             if(live && !stack)countdown()
             if(canTrack){
                 val action=if(pinned)"停止" else if(conflict)"选择" else "追踪"
-                FilledTonalButton(onClick={
-                    when{
-                        pinned->LessonNotice.stop(ctx)
-                        conflict->choosing=true
-                        else->track(item)
+                // Give each action a distinct accessibility node when switching rapidly.
+                androidx.compose.runtime.key(action){
+                    FilledTonalButton(onClick={
+                        when{
+                            pinned->LessonNotice.stop(ctx)
+                            conflict->choosing=true
+                            else->track(item)
+                        }
+                    },contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),
+                        modifier=Modifier.heightIn(min=48.dp).defaultMinSize(minWidth=48.dp)){
+                        Text(action,fontSize=14.sp,maxLines=1)
                     }
-                },contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),
-                    modifier=Modifier.heightIn(min=48.dp).defaultMinSize(minWidth=48.dp)){
-                    Text(action,fontSize=14.sp,maxLines=1)
                 }
             }else if(!compact || !live)Glyph(Mark.Right,tint=muted,size=15)
         }
@@ -199,7 +225,11 @@ import app.qingke.timetable.system.*
             Hint("通知未开启，仍可在晴课中查看倒计时。")
             Chip("提醒设置"){b.open(Section.NOTIFY)}
         }else{
-            if(pinned)TrackingStatus() else Hint("仅追踪本次课程，下课自动结束。可在系统通知中查看倒计时。")
+            if(pinned){
+                val moment=remember(t,l,b.minute){t.moment(t.lessons(),b.today,b.minute,l.trackingKey(t))}
+                moment.preview?.let{Text(it,fontWeight=FontWeight.Medium)}
+                TrackingStatus()
+            }else Hint("仅追踪本次课程，下课自动结束。可在系统通知中查看倒计时。")
             Chip(if(pinned)"停止追踪" else "追踪本次课程",true){
                 if(pinned)LessonNotice.stop(ctx)
                 else{

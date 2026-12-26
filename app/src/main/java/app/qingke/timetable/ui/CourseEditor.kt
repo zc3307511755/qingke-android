@@ -193,7 +193,7 @@ import app.qingke.timetable.data.json
                     Text("${lesson.date.pretty()}  ·  ${if(c.customStart>=0)"自定义" else c.periodText()}  ·  ${c.timeRange(t)}",fontSize=15.sp)
                     if(lesson.date==b.today && lesson.course.end(t)>b.minute && t.style.showCountdown)LessonTracking(b,t,lesson)
                     if(lesson.moved)Text("已调课 · 原第 ${lesson.sourceWeek} 周 ${dayName(original.weekday)}",color=brand,fontSize=14.sp)
-                    val where=listOf(c.room,c.teacher,c.category,c.credit.takeIf { it.isNotBlank() }?.plus(" 学分").orEmpty()).filter { it.isNotBlank() }
+                    val where=listOf(c.visibleRoom(t),c.teacher,c.category,c.credit.takeIf { it.isNotBlank() }?.plus(" 学分").orEmpty()).filter { it.isNotBlank() }
                     if(where.isNotEmpty())Text(where.joinToString("  ·  "),fontSize=16.sp)
                     Hint(weekLabel(c.weeks))
                     if(lesson.instanceNote.isNotBlank())Text("仅本次  ${lesson.instanceNote}",fontWeight=FontWeight.Medium)

@@ -32,7 +32,7 @@ class OriginContractTest {
             putParcelable(prefix+"clickResp",click)
             putBundle(prefix+"baseInfos",Bundle().apply{
                 putCharSequence(prefix+"baseInfos.title",l.course.name)
-                putCharSequence(prefix+"baseInfos.content",l.course.room+" · "+l.course.timeRange(t))
+                putCharSequence(prefix+"baseInfos.content",listOf(l.course.visibleRoom(t),l.course.timeRange(t)).filter{it.isNotBlank()}.joinToString(" · "))
             })
             putBundle(prefix+"infos",Bundle().apply{
                 putParcelableArrayList(prefix+"infos.nodeIcon",arrayListOf(icon,icon))
@@ -86,6 +86,9 @@ class OriginContractTest {
             assertFalse(lock.toString().contains("东402"))
             assertFalse(data.toString().contains("仅本次"))
         }
+        val hidden=t.copy(style=t.style.copy(showRoom=false))
+        val redacted=draft(hidden,l,w.start,false).getBundle(prefix+"baseInfos")!!
+        assertFalse(redacted.getCharSequence(prefix+"baseInfos.content").toString().contains("东402"))
         assertThrows(IllegalArgumentException::class.java){draft(t,l,w.end,true)}
     }
 }

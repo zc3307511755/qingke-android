@@ -69,6 +69,12 @@ class CapsuleFlowTest {
         find(By.textStartsWith("实验乙  西202")).click()
         waitUntil{notices().singleOrNull()?.notification?.extras?.getString(Notification.EXTRA_TITLE)=="实验乙"}
         find(By.text("实验乙 · 西202"))
+        val (widget,_)=NextWidget.renderClock(ctx,801,t,false,System.currentTimeMillis(),true)
+        runner.runOnMainSync{
+            val card=widget.apply(ctx,android.widget.FrameLayout(ctx))
+            assertEquals("实验乙",card.findViewById<android.widget.TextView>(R.id.clock_title).text.toString())
+            assertTrue(card.findViewById<android.widget.TextView>(R.id.clock_detail).text.contains("西202"))
+        }
         val old=notices().single().notification.actions.single().actionIntent
         val a=t.lessons().first{it.course.name=="实验甲"}
         assertTrue(LessonNotice.pin(ctx,Book(listOf(t)),a))
