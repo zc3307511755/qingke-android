@@ -33,7 +33,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
     val events=book.agenda.filter{it.on(date)}
     val courses=entries.filter{it.date==date}
     val large=androidx.compose.ui.platform.LocalDensity.current.fontScale>1.5f
-    val focus=if(date==b.today && t.style.showCountdown)t.nextLesson(courses,date,b.minute) else null
+    val focus=if(date==b.today && t.style.showCountdown)focusLesson(b,t,courses) else null
     val times=(events.map{if(it.allDay)-1 else it.start}+courses.map{it.course.start(t)}).distinct().sorted()
     Column(Modifier.fillMaxSize()){
         Row(Modifier.fillMaxWidth().padding(horizontal=17.dp).heightIn(min=53.dp),

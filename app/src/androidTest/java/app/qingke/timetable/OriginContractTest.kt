@@ -1,0 +1,91 @@
+package app.qingke.timetable
+
+import android.graphics.drawable.Icon
+import android.os.Bundle
+import androidx.test.platform.app.InstrumentationRegistry
+import app.qingke.timetable.core.*
+import app.qingke.timetable.system.*
+import org.junit.Assert.*
+import org.junit.Test
+
+/**
+ * Offline template exercise for https://dev.vivo.com.cn/documentCenter/doc/896 .
+ * Test APK only. No approved scene has been assigned. Never post this fixture to a device service.
+ */
+class OriginContractTest {
+    private val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+    private val prefix="notification.superx."
+    private val icon=Icon.createWithResource(ctx,R.drawable.ic_notification)
+
+    private fun draft(t:Term,l:Lesson,now:Long,update:Boolean):Bundle{
+        val w=l.window(t)
+        require(now in w)
+        val click=LessonNotice.open(ctx,t,l)
+        val end=timeText(l.course.end(t))
+        val short="$end 下课"
+        return Bundle().apply{
+            putInt(prefix+"operation",if(update)1 else 0)
+            putInt(prefix+"template",2)
+            putBoolean(prefix+"showNotify",true)
+            putBoolean(prefix+"sound",false)
+            putInt(prefix+"displays",0x101)
+            putParcelable(prefix+"clickResp",click)
+            putBundle(prefix+"baseInfos",Bundle().apply{
+                putCharSequence(prefix+"baseInfos.title",l.course.name)
+                putCharSequence(prefix+"baseInfos.content",l.course.room+" · "+l.course.timeRange(t))
+            })
+            putBundle(prefix+"infos",Bundle().apply{
+                putParcelableArrayList(prefix+"infos.nodeIcon",arrayListOf(icon,icon))
+                putInt(prefix+"infos.progress",w.percent(now))
+            })
+            putBundle(prefix+"shortInfos",Bundle().apply{
+                putParcelable(prefix+"shortInfos.image",icon)
+                putParcelable(prefix+"shortInfos.imageClickResp",click)
+                putString(prefix+"shortInfos.describeShort","晴课")
+                putString(prefix+"shortInfos.coreInfoShort","上课中")
+            })
+            putBundle(prefix+"capsule",Bundle().apply{
+                putInt(prefix+"capsule.state",1)
+                putParcelable(prefix+"capsule.icon",icon)
+                putString(prefix+"capsule.content",short)
+            })
+            putBundle(prefix+"island",Bundle().apply{
+                putInt("island.superx.leftTemplate",1)
+                putInt("island.superx.rightTemplate",2)
+                putInt("island.superx.template",2)
+                putBundle("island.superx.leftInfo",Bundle().apply{
+                    putParcelable("island.superx.leftInfo.icon",icon)
+                    putCharSequence("island.superx.leftInfo.content",short)
+                })
+                putBundle("island.superx.rightInfo",Bundle().apply{
+                    putInt("island.superx.rightInfo.progressValue",w.percent(now))
+                    putInt("island.superx.rightInfo.progressState",0)
+                })
+            })
+        }
+    }
+    @Test fun islandAndFlipFallbackStayInSync(){
+        assertTrue(isVivoDevice("iQOO","vivo"))
+        assertTrue(isVivoDevice("vivo","VIVO"))
+        assertFalse(isVivoDevice("Android","google"))
+        val c=Course(name="实验课",room="东402",note="私有",instanceNotes=mapOf(1 to "仅本次"),weeks=listOf(1))
+        val t=Term(courses=listOf(c))
+        val l=t.lessons().single()
+        val w=l.window(t)
+        for(stamp in listOf(w.start,(w.start+w.end)/2,w.end-1)){
+            val data=draft(t,l,stamp,stamp!=w.start)
+            assertFalse(data.containsKey(prefix+"scene"))
+            assertEquals(if(stamp==w.start)0 else 1,data.getInt(prefix+"operation"))
+            assertTrue(data.getBoolean(prefix+"showNotify"))
+            val island=data.getBundle(prefix+"island")!!
+            assertEquals(data.getBundle(prefix+"capsule")!!.getString(prefix+"capsule.content"),
+                island.getBundle("island.superx.leftInfo")!!.getCharSequence("island.superx.leftInfo.content"))
+            assertEquals(w.percent(stamp),island.getBundle("island.superx.rightInfo")!!.getInt("island.superx.rightInfo.progressValue"))
+            val lock=data.getBundle(prefix+"shortInfos")!!
+            assertEquals("上课中",lock.getString(prefix+"shortInfos.coreInfoShort"))
+            assertFalse(lock.toString().contains("东402"))
+            assertFalse(data.toString().contains("仅本次"))
+        }
+        assertThrows(IllegalArgumentException::class.java){draft(t,l,w.end,true)}
+    }
+}

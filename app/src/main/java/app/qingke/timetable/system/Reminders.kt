@@ -29,7 +29,10 @@ class ReminderReceiver:BroadcastReceiver(){
             "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED","qingke.rollover","android.app.action.NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED"))return
         val result=goAsync()
         scope.launch {
-            try { refresh(context,intent.getLongExtra("due",0L)) }
+            try {
+                if(intent.action==Intent.ACTION_BOOT_COMPLETED)LessonNotice.stop(context)
+                refresh(context,intent.getLongExtra("due",0L))
+            }
             finally {result.finish()}
         }
     }
@@ -59,7 +62,7 @@ class ReminderReceiver:BroadcastReceiver(){
                 val old=nm.activeNotifications.filter{it.tag?.startsWith("live:")==true}.associateBy{it.tag}
                 val allowed=ctx.notificationsOK()
                 val table=book.active()
-                LessonNotice.reconcile(ctx,book,allowed,now)
+                LessonNotice.reconcile(ctx,Store.get(ctx).state.value?:book,allowed,now)
                 val wanted=if(allowed)live.mapTo(hashSetOf()){ "live:"+it.key } else emptySet()
                 // A posted, ordinary alert may outlive a subsequent edit or cancellation.
                 val shown=nm.activeNotifications.filter{it.tag?.let{key->key.startsWith("c-") || key.startsWith("end-")}==true}
@@ -68,7 +71,7 @@ class ReminderReceiver:BroadcastReceiver(){
                         .filter{it.millis()<=now}.associateBy{it.key}
                     shown.forEach{n->
                         val row=recent[n.tag]
-                        if(!allowed || row==null || (!row.finish && enabled) || row.message!=n.notification.extras.getString(Notification.EXTRA_TEXT)
+                        if(!allowed || row==null || (!row.finish && (enabled || row.lesson?.let{LessonNotice.pinned(ctx,table,it)}==true)) || row.message!=n.notification.extras.getString(Notification.EXTRA_TEXT)
                             || row.title!=n.notification.extras.getString(Notification.EXTRA_TITLE)
                             || row.lesson?.let{LessonNotice.description(table,it)}!=n.notification.extras.getString(Notification.EXTRA_BIG_TEXT)
                             || row.millis()!=n.notification.`when`)nm.cancel(n.tag,n.id)
@@ -104,6 +107,7 @@ class ReminderReceiver:BroadcastReceiver(){
                         val key=alert.key.hashCode()
                         if(alert.lesson!=null){
                             val end=alert.lesson.end(table).atZone(zone).toInstant().toEpochMilli()
+                            if(!alert.finish && LessonNotice.pinned(ctx,table,alert.lesson))return@forEach
                             if(!alert.finish && now>=end || alert.finish && now-alert.millis()>600000L)return@forEach
                             val posted="posted:${alert.key}"
                             if(storage.getLong(posted,0)==alert.millis())return@forEach

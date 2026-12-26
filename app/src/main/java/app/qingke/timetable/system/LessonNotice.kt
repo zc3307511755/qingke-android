@@ -9,10 +9,26 @@ import androidx.core.content.edit
 import app.qingke.timetable.MainActivity
 import app.qingke.timetable.R
 import app.qingke.timetable.core.*
-import java.time.ZoneId
+import app.qingke.timetable.data.Store
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class TrackAction:BroadcastReceiver(){
     override fun onReceive(context:Context,intent:Intent){
+        if(LessonNotice.isProgress(intent)){
+            val pending=goAsync()
+            CoroutineScope(Dispatchers.IO).launch{
+                try{
+                    runCatching{
+                        val store=Store.get(context)
+                        store.load()
+                        store.state.value?.let{LessonNotice.reconcile(context,it,context.notificationsOK(),System.currentTimeMillis())}
+                    }
+                }finally{pending.finish()}
+            }
+            return
+        }
         val data=intent.data ?: return
         when(data.host){
             "unpin" -> LessonNotice.stop(context,data.lastPathSegment.orEmpty())
@@ -77,51 +93,117 @@ object LessonNotice{
         true
     }.getOrDefault(false)
 
-    private fun stamp(t:Term,l:Lesson)=listOf(t.id,l.key,l.date,l.course.start(t),l.course.end(t),
-        l.course.name,l.course.room,l.course.teacher,ZoneId.systemDefault().id).joinToString("|")
-    fun pinned(ctx:Context,t:Term,l:Lesson)=state(ctx).getString(tracking,null)==stamp(t,l)
+    private const val tick="qingke.tracking.PROGRESS"
+    private fun tickIntent(ctx:Context)=PendingIntent.getBroadcast(ctx,17018,
+        Intent(ctx,TrackAction::class.java).setAction(tick),flags)
+
+    fun pinned(ctx:Context,t:Term,l:Lesson)=state(ctx).getString(tracking,null)==l.trackingKey(t) &&
+        System.currentTimeMillis() in l.window(t)
+
     fun supportsChip(ctx:Context)=Build.VERSION.SDK_INT>=36 &&
         runCatching{manager(ctx).canPostPromotedNotifications()}.getOrDefault(false)
+
+    private fun current(ctx:Context)=manager(ctx).activeNotifications
+        .firstOrNull{it.tag==tag && it.id==id}?.notification
+
+    /** A request or permission alone never proves the system promoted a particular notification. */
+    fun status(ctx:Context):TrackingReport {
+        val prefs=state(ctx)
+        val active=prefs.contains(tracking) && prefs.getLong("until",0)>System.currentTimeMillis()
+        val permitted=supportsChip(ctx)
+        val requested=active && prefs.getBoolean("promotionRequested",false)
+        val structural=if(active && prefs.contains("promotable"))prefs.getBoolean("promotable",false) else null
+        val level=manager(ctx).getNotificationChannel(channel)?.importance
+        val actual=when{
+            !active -> Presentation.IDLE
+            else -> runCatching {
+                val n=current(ctx)
+                when{
+                    n==null -> Presentation.UNKNOWN
+                    Build.VERSION.SDK_INT>=36 && n.flags and Notification.FLAG_PROMOTED_ONGOING!=0 -> Presentation.PROMOTED
+                    else -> Presentation.NORMAL
+                }
+            }.getOrDefault(Presentation.UNKNOWN)
+        }
+        return TrackingReport(actual,requested,permitted,structural,level)
+    }
+
     @Synchronized fun stop(ctx:Context,token:String?=null){
         if(token!=null && token!=state(ctx).getString("token",null))return
-        state(ctx).edit{remove(tracking);remove("token");remove("until")}
+        state(ctx).edit{
+            remove(tracking);remove("token");remove("until");remove("promotable");remove("promotionRequested")
+        }
         manager(ctx).cancel(tag,id)
+        ctx.getSystemService(AlarmManager::class.java).cancel(tickIntent(ctx))
     }
-    private fun valid(t:Term,l:Lesson,now:Long):Boolean{
-        val zone=ZoneId.systemDefault()
-        return now>=l.start(t).atZone(zone).toInstant().toEpochMilli() &&
-            now<l.end(t).atZone(zone).toInstant().toEpochMilli()
-    }
-    /** This entry point is called only from a tap on an ongoing lesson. Never promote a future alert. */
+
+    /** Called only from an explicit action on an ongoing class. */
     @Synchronized fun pin(ctx:Context,book:Book,l:Lesson):Boolean=runCatching{
         val t=book.active()
         val now=System.currentTimeMillis()
-        if(!ctx.notificationsOK() || !valid(t,l,now) || l.date.toString() in book.prefs.muteDates ||
-            t.lessons().none{it==l})return false
-        val end=l.end(t).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        if(!ctx.notificationsOK() || book.liveTarget(l.trackingKey(t),now)!=l)return false
         ensureChannel(ctx)
-        val token=newId()
-        val unpin=PendingIntent.getBroadcast(ctx,0,Intent(ctx,TrackAction::class.java)
-            .setData(uri("unpin",token)),flags)
-        val builder=base(ctx).setContentTitle(l.course.name)
-            .setContentText(listOf(l.course.room,l.course.timeRange(t)).filter{it.isNotBlank()}.joinToString(" · "))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(description(t,l)))
-            .setWhen(end).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
-            .setSubText("距下课").setTimeoutAfter(end-now).setOngoing(true)
-            .setDeleteIntent(unpin).setContentIntent(open(ctx,t,l))
-            .addAction(R.drawable.ic_notification,"停止追踪",unpin)
-        if(supportsChip(ctx))builder.setRequestPromotedOngoing(true)
-        manager(ctx).notify(tag,id,builder.build())
-        state(ctx).edit{putString(tracking,stamp(t,l));putString("token",token);putLong("until",end)}
+        post(ctx,t,l,now,newId(),true)
         true
     }.getOrDefault(false)
+
+    private fun post(ctx:Context,t:Term,l:Lesson,now:Long,token:String,initial:Boolean){
+        val window=l.window(t)
+        val unpin=PendingIntent.getBroadcast(ctx,0,Intent(ctx,TrackAction::class.java)
+            .setData(uri("unpin",token)),flags)
+        val line=listOf(l.course.room,l.course.timeRange(t)).filter{it.isNotBlank()}.joinToString(" · ")
+        val builder=base(ctx).setContentTitle(l.course.name).setContentText(line)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(description(t,l)))
+            .setWhen(window.end).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+            .setSubText("距下课").setTimeoutAfter((window.end-now).coerceAtLeast(1)).setOngoing(true)
+            .setProgress(100,window.percent(now),false)
+            .setDeleteIntent(unpin).setContentIntent(open(ctx,t,l))
+            .addAction(R.drawable.ic_notification,"停止追踪",unpin)
+            .setSilent(true)
+        val nm=manager(ctx)
+        val prefs=state(ctx)
+        val eligible=Build.VERSION.SDK_INT>=36 && supportsChip(ctx) &&
+            (nm.getNotificationChannel(channel)?.importance?:0)>NotificationManager.IMPORTANCE_MIN &&
+            (initial || prefs.getBoolean("promotionRequested",false))
+        // Leave shortCriticalText unset so a promoted chip can use the live system countdown.
+        // Probe a local candidate independently of permission. Never post it without eligibility.
+        val candidate=builder.setRequestPromotedOngoing(Build.VERSION.SDK_INT>=36).build()
+        val structure=if(Build.VERSION.SDK_INT>=36)runCatching{candidate.hasPromotableCharacteristics()}.getOrNull() else null
+        var request=eligible && structure==true
+        if(request){
+            request=runCatching{nm.notify(tag,id,candidate)}.isSuccess
+        }
+        if(!request)nm.notify(tag,id,builder.setRequestPromotedOngoing(false).build())
+        prefs.edit{
+            putString(tracking,l.trackingKey(t));putString("token",token);putLong("until",window.end)
+            putBoolean("promotionRequested",request)
+            if(structure!=null)putBoolean("promotable",structure) else remove("promotable")
+        }
+        val ordinary="c-${t.id}-${l.key}"
+        nm.cancel(ordinary,ordinary.hashCode())
+        nm.cancel("live:$ordinary",ordinary.hashCode())
+        val am=ctx.getSystemService(AlarmManager::class.java)
+        val next=window.nextTick(now)
+        // RTC never wakes a sleeping phone. Notification timeout is independent of these updates.
+        am.set(AlarmManager.RTC,next?:window.end,tickIntent(ctx))
+    }
+
     @Synchronized fun reconcile(ctx:Context,book:Book,allowed:Boolean,now:Long){
-        val key=state(ctx).getString(tracking,null)?:return
+        val prefs=state(ctx)
+        val key=prefs.getString(tracking,null)?:return
+        val token=prefs.getString("token",null)?:return stop(ctx)
+        val lesson=if(allowed)book.liveTarget(key,now) else null
+        if(lesson==null || now>=prefs.getLong("until",0L))return stop(ctx)
+        val note=runCatching{current(ctx)}.getOrElse{return}?:return stop(ctx)
         val t=book.active()
-        if(!allowed || now>=state(ctx).getLong("until",0) ||
-            manager(ctx).activeNotifications.none{it.tag==tag} ||
-            t.lessons().none{valid(t,it,now) && it.date.toString() !in book.prefs.muteDates && stamp(t,it)==key}){
-            stop(ctx)
+        val window=lesson.window(t)
+        if(note.`when`!=window.end || note.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()!=lesson.course.name ||
+            note.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()!=description(t,lesson) ||
+            note.extras.getInt(Notification.EXTRA_PROGRESS)!=window.percent(now) ||
+            prefs.getBoolean("promotionRequested",false) && !supportsChip(ctx)){
+            runCatching{post(ctx,t,lesson,now,token,false)}.onFailure{stop(ctx)}
         }
     }
+
+    fun isProgress(intent:Intent)=intent.action==tick
 }

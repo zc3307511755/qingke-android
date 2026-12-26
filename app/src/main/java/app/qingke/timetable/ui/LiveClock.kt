@@ -46,44 +46,98 @@ import app.qingke.timetable.system.*
         fontWeight=FontWeight.Bold,maxLines=1)
 }
 
+@Composable internal fun trackedKey():String? {
+    val ctx=LocalContext.current
+    val prefs=remember(ctx){ctx.getSharedPreferences("alarms",0)}
+    var key by remember(prefs){mutableStateOf(prefs.getString("tracking",null))}
+    DisposableEffect(prefs){
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{_,name->
+            if(name=="tracking")key=prefs.getString("tracking",null)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        key=prefs.getString("tracking",null)
+        onDispose{prefs.unregisterOnSharedPreferenceChangeListener(listener)}
+    }
+    return key
+}
+
+@Composable internal fun focusLesson(b:Board,t:Term,items:List<Lesson>):Lesson?{
+    val key=trackedKey()
+    val current=t.inProgress(items,b.today,b.minute)
+    if(current.isNotEmpty())return current.find{it.trackingKey(t)==key}?:current.first()
+    val next=t.nextLesson(items,b.today,b.minute)
+    return next?.takeIf{it.date==b.today || items.none{row->row.date==b.today}}
+}
+
 @Composable fun FocusRow(b:Board,t:Term,item:Lesson,rows:List<Lesson>){
+    val ctx=LocalContext.current
     val clock=remember(t,item,b.today,b.minute,rows){ t.clockFor(item,b.today,b.minute,rows) }
     val c=item.course
     val sameDay=item.date==b.today
     val live=t.style.showCountdown && sameDay
     val room=c.room.takeIf{t.style.showRoom && it.isNotBlank()}
+    val active=remember(t,rows,b.today,b.minute){t.inProgress(rows,b.today,b.minute)}
+    val conflict=active.size>1
+    val key=trackedKey()
+    val pinned=clock.active && item.trackingKey(t)==key
+    val nextLabel=t.breakLabel(item,rows,b.today,b.minute)
     val heading=when{
+        pinned -> "追踪中"
+        conflict -> "同时 ${active.size} 门"
         clock.active -> "上课中"
+        nextLabel!=null -> nextLabel
         sameDay -> "下一节"
         else -> clock.caption
     }
-    val title=listOfNotNull(c.name,room).joinToString(" · ")
+    val title=if(nextLabel!=null && room!=null && nextLabel.endsWith(room))c.name else listOfNotNull(c.name,room).joinToString(" · ")
     val remaining=if(clock.remaining>0)"待上 ${clock.remaining} 堂" else "今日最后一堂"
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(if(live)28.dp else 18.dp))
+    val shape=RoundedCornerShape(if(live)24.dp else 18.dp)
+    val book=b.data.value?:return
+    val mutedDay=item.date.toString() in book.prefs.muteDates
+    var choosing by remember(active){mutableStateOf(false)}
+    fun track(l:Lesson){
+        if(!ctx.notificationsOK()){b.open(Section.NOTIFY);return}
+        if(!LessonNotice.pin(ctx,book,l))b.say("课程已变化，请检查时间和通知设置")
+    }
+    if(choosing)AlertDialog(onDismissRequest={choosing=false},title={Text("选择要追踪的课程")},
+        text={androidx.compose.foundation.lazy.LazyColumn{
+            items(active.size){i->
+                val option=active[i]
+                TextButton(onClick={choosing=false;track(option)},modifier=Modifier.fillMaxWidth()){
+                    Text("${option.course.name}  ${option.course.room}\n${option.course.timeRange(t)}  ${option.course.teacher}",Modifier.weight(1f))
+                }
+            }
+        }},confirmButton={TextButton(onClick={choosing=false}){Text("取消")}})
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(shape)
         .background(colors.surface.copy(alpha=.95f))
-        .border(.7.dp,brand.copy(alpha=.13f),RoundedCornerShape(if(live)28.dp else 18.dp))
+        .border(.7.dp,brand.copy(alpha=.14f),shape)
         .semantics{if(sameDay)stateDescription=remaining}
-        .clickable{b.details=listOf(item)}.padding(horizontal=13.dp,vertical=9.dp)){
+        .clickable{b.details=if(conflict)active else listOf(item)}
+        .padding(start=12.dp,end=9.dp,top=7.dp,bottom=7.dp)){
         val scale=androidx.compose.ui.platform.LocalDensity.current.fontScale
-        val compact=maxWidth<310.dp || scale>1.18f
-        val stack=scale>1.38f || (live && maxWidth<270.dp && scale>1.12f)
+        val compact=maxWidth<315.dp || scale>1.16f
+        val canTrack=live && clock.active && !mutedDay
+        val showRing=!compact && (!canTrack || maxWidth>=358.dp)
+        val stack=live && (scale>1.25f || maxWidth<278.dp || (canTrack && compact))
         val needHours=clock.at-System.currentTimeMillis()>3_599_000L
-        @Composable fun target(){
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+        @Composable fun countdown(){
+            if(canTrack && !stack)Column(horizontalAlignment=Alignment.End){
+                Text(clock.caption,fontSize=11.sp,lineHeight=14.sp,color=muted)
+                Seconds(clock.at,if(needHours)16.sp else 19.sp)
+            }else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
                 Text(clock.caption,fontSize=12.sp,color=muted)
                 Seconds(clock.at,if(compact || needHours)16.sp else 21.sp)
             }
         }
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(compact)7.dp else 10.dp)){
-            if(!stack && !(compact && needHours && live))Box(contentAlignment=Alignment.Center){
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            if(showRing)Box(contentAlignment=Alignment.Center){
                 val elapsed=if(clock.active)(b.minute-c.start(t)).toFloat()/(c.end(t)-c.start(t)) else 0f
-                CircularProgressIndicator(progress={elapsed.coerceIn(0f,1f)},modifier=Modifier.size(if(compact)30.dp else 34.dp),
+                CircularProgressIndicator(progress={elapsed.coerceIn(0f,1f)},modifier=Modifier.size(32.dp),
                     color=brand,strokeWidth=3.dp,trackColor=colors.outlineVariant)
-                Glyph(if(sameDay)Mark.Clock else Mark.Calendar,tint=brand,size=17)
+                Glyph(if(sameDay)Mark.Clock else Mark.Calendar,tint=brand,size=16)
             }
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
-                Text(title,fontSize=15.sp,lineHeight=20.sp,fontWeight=FontWeight.Bold,maxLines=if(stack)1 else 2,
-                    overflow=TextOverflow.Ellipsis)
+                Text(title,fontSize=15.sp,lineHeight=20.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
                 val detail="$heading  ${c.timeRange(t)}"
                 BoxWithConstraints(Modifier.fillMaxWidth()){
                     val textStyle=LocalTextStyle.current.copy(fontSize=12.sp,lineHeight=16.sp)
@@ -92,15 +146,27 @@ import app.qingke.timetable.system.*
                     val extended="$detail  ·  $remaining"
                     val label=when {
                         sameDay && fits(extended) -> extended
-                        live && !fits(detail) -> c.timeRange(t)
+                        live && !fits(detail) -> heading
                         else -> detail
                     }
                     Text(label,style=textStyle,color=muted,maxLines=2,overflow=TextOverflow.Ellipsis)
                 }
-                if(stack && live)target()
+                if(stack)countdown()
             }
-            if(live && !stack)target()
-            if(!compact || !live)Glyph(Mark.Right,tint=muted,size=15)
+            if(live && !stack)countdown()
+            if(canTrack){
+                val action=if(pinned)"停止" else if(conflict)"选择" else "追踪"
+                FilledTonalButton(onClick={
+                    when{
+                        pinned->LessonNotice.stop(ctx)
+                        conflict->choosing=true
+                        else->track(item)
+                    }
+                },contentPadding=PaddingValues(horizontal=10.dp,vertical=5.dp),
+                    modifier=Modifier.heightIn(min=48.dp).defaultMinSize(minWidth=48.dp)){
+                    Text(action,fontSize=14.sp,maxLines=1)
+                }
+            }else if(!compact || !live)Glyph(Mark.Right,tint=muted,size=15)
         }
     }
 }
@@ -109,18 +175,9 @@ import app.qingke.timetable.system.*
     val ctx=LocalContext.current
     val clock=t.clockFor(l,b.today,b.minute,listOf(l))
     val course=l.course
-    var pinned by remember(l){mutableStateOf(LessonNotice.pinned(ctx,t,l))}
+    val pinned=trackedKey()==l.trackingKey(t) && clock.active
     var allowed by remember{mutableStateOf(ctx.notificationsOK())}
-    DisposableEffect(ctx,t,l){
-        val storage=ctx.getSharedPreferences("alarms",0)
-        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{_,key->
-            if(key=="tracking")pinned=LessonNotice.pinned(ctx,t,l)
-        }
-        storage.registerOnSharedPreferenceChangeListener(listener)
-        onDispose{storage.unregisterOnSharedPreferenceChangeListener(listener)}
-    }
     androidx.lifecycle.compose.LifecycleResumeEffect(l){
-        pinned=LessonNotice.pinned(ctx,t,l)
         allowed=ctx.notificationsOK()
         onPauseOrDispose{}
     }
@@ -142,13 +199,11 @@ import app.qingke.timetable.system.*
             Hint("通知未开启，仍可在晴课中查看倒计时。")
             Chip("提醒设置"){b.open(Section.NOTIFY)}
         }else{
-            Hint(if(LessonNotice.supportsChip(ctx))"仅追踪本次上课进度。实时通知样式由系统决定。"
-                else "用系统通知显示本节课的剩余时间，下课后自动结束。")
+            if(pinned)TrackingStatus() else Hint("仅追踪本次课程，下课自动结束。可在系统通知中查看倒计时。")
             Chip(if(pinned)"停止追踪" else "追踪本次课程",true){
-                if(pinned){LessonNotice.stop(ctx);pinned=false}
+                if(pinned)LessonNotice.stop(ctx)
                 else{
-                    pinned=LessonNotice.pin(ctx,book,l)
-                    if(!pinned)b.say("未开启追踪，请检查课程时间和通知权限")
+                    if(!LessonNotice.pin(ctx,book,l))b.say("未开启追踪，请检查课程时间和通知权限")
                 }
             }
         }
@@ -187,7 +242,7 @@ import app.qingke.timetable.system.*
             Hint(if(due==0L)"尚未安排闹钟" else "最近排定  "+java.time.Instant.ofEpochMilli(due)
                 .atZone(java.time.ZoneId.systemDefault()).format(fmt))
             Hint("诊断基于已保存设置。强行停止、关闭精确闹钟或厂商省电限制可能中断提醒，返回晴课可重新安排。")
-            Hint(if(LessonNotice.supportsChip(ctx))"系统允许申请实时通知，实际展示由系统决定。" else "使用普通系统通知与应用内胶囊。")
+            TrackingDiagnostics(granted)
             Chip("重新安排提醒"){ReminderReceiver.reload(ctx);status="已请求按保存的设置重新安排"}
         }
     }
