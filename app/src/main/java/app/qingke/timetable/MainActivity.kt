@@ -39,6 +39,9 @@ class MainActivity:ComponentActivity() {
         if(!i.hasExtra("tab"))return
         board.pendingLesson=i.getStringExtra("lesson").orEmpty()
         board.pendingTerm=i.getStringExtra("term").orEmpty()
+        // Launchers can keep a 1.9 Today widget's PendingIntent until the first redraw.
+        val legacyToday=i.getIntExtra("tab",1)==0 && board.pendingTerm.isNotEmpty() && board.pendingLesson.isEmpty()
+        board.pendingFocus=i.getBooleanExtra("focusNow",legacyToday)
         board.pending=i.getIntExtra("tab",1).coerceIn(0,2)
         if(board.loaded)board.route()
     }

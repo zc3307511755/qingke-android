@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,10 +58,66 @@ import kotlinx.coroutines.delay
     )
 }
 
+@Composable private fun TrialTimeline(saved:ClassTrial,vivo:Boolean,update:(ClassTrial?)->Unit){
+    val ctx=LocalContext.current
+    val now=System.currentTimeMillis()
+    var expanded by remember(saved.started){mutableStateOf<String?>(null)}
+    Text("分段实测",fontWeight=FontWeight.Bold)
+    Hint("左侧为计划时刻，下方为实际处理时间。点开已到的阶段可补记，未观察请留空。")
+    saved.phases.forEach{row->
+        val phase=row.phase
+        val open=expanded==phase.key
+        val ready=phase.at<=now
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+            .background(if(open)colors.primaryContainer else colors.surfaceVariant)
+            .clickable(enabled=ready){expanded=if(open)null else phase.key}
+            .padding(horizontal=12.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Text(row.label,Modifier.weight(1f),fontSize=15.sp,fontWeight=FontWeight.SemiBold)
+                Text(if(!ready)"待开始" else if(open)"收起" else "补记",fontSize=13.sp,color=brand)
+            }
+            if(ready){
+                Text(row.system(now),fontSize=13.sp)
+                Text(row.observations(),fontSize=13.sp,color=colors.onSurfaceVariant)
+            }
+        }
+        if(open && ready){
+            Text("桌面与通知栏",fontWeight=FontWeight.Medium)
+            VisibleSurface.entries.filter{vivo || it!=VisibleSurface.ISLAND}.chunked(2).forEach{group->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    group.forEach{option->
+                        Chip(option.title,row.seen==option,Modifier.weight(1f)){
+                            TrialStore.mark(ctx,saved.started,option.takeUnless{it==row.seen},phase)
+                            update(TrialStore.read(ctx))
+                        }
+                    }
+                }
+            }
+            Text("锁屏",fontWeight=FontWeight.Medium)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                LockView.entries.forEach{option->
+                    Chip(option.title,row.lock==option,Modifier.weight(1f)){
+                        TrialStore.markLock(ctx,saved.started,phase,option.takeUnless{it==row.lock})
+                        update(TrialStore.read(ctx))
+                    }
+                }
+            }
+            Hint("再次点击可取消选择。目测结果只保存在本机。")
+        }
+    }
+    if(saved.ended)Hint("追踪结束 · ${saved.reason?.title?:"原因未知"}。请以屏幕实际消失时间为准。")
+}
+
 @Composable internal fun TrackingDiagnostics(enabled:Boolean,compact:Boolean=false,device:Boolean=isVivoDevice(Build.BRAND,Build.MANUFACTURER)){
     val ctx=LocalContext.current
     val activity=LocalActivity.current
     var trial by remember{mutableStateOf(TrialStore.read(ctx))}
+    DisposableEffect(ctx){
+        val prefs=ctx.getSharedPreferences("class_trial",0)
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{_,_->trial=TrialStore.read(ctx)}
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose{prefs.unregisterOnSharedPreferenceChangeListener(listener)}
+    }
     var copyPreview by remember{mutableStateOf<String?>(null)}
     var departed by remember{mutableLongStateOf(0L)}
     var before by remember{mutableStateOf("")}
@@ -94,15 +151,17 @@ import kotlinx.coroutines.delay
         HorizontalDivider()
         Text(if(device)"实时通知与原子岛" else "课程实时通知",fontWeight=FontWeight.Bold)
     }
-    Hint(snapshot.advice(enabled))
+    if(!device)Hint(snapshot.advice(enabled))
     if(device){
         Text("OriginOS · 实机对照",fontWeight=FontWeight.Bold)
-        Hint("晴课暂未获得专用课程场景授权。系统提升标志仅代表 Android 状态。")
+        Text(snapshot.originPath(enabled),color=brand,fontWeight=FontWeight.Medium)
+        Hint("晴课暂未获得专用课程场景授权。")
+        if(active && trial?.ended!=false)Hint("用「保存对照并回桌面」开始记录。课后从「我的 → 提醒与桌面组件 → 查看诊断」补记。")
         Hint(if(active)"请单独观察晴课。原子岛与普通状态栏胶囊分开记录，以你实际看到的位置为准。" else "在设置搜索「原子岛」，检查原子通知。可先观察系统计时器，再停止计时，用晴课追踪正在上的课。")
     }
     if(active){
         if(activity!=null){
-            Chip("回桌面实测",true,Modifier.fillMaxWidth()){
+            Chip("回桌面实测",trial?.ended==false,Modifier.fillMaxWidth()){
                 before=LessonNotice.status(ctx).observation(ctx.notificationsOK())
                 departed=SystemClock.elapsedRealtime()
                 comparison=""
@@ -116,19 +175,21 @@ import kotlinx.coroutines.delay
         }
         Hint("观察桌面或锁屏，再从最近任务返回晴课查看前后对照。")
         if(comparison.isNotBlank())Text(comparison,color=brand,fontSize=14.sp)
-        Text("回到桌面后，看到了什么？",fontWeight=FontWeight.Medium)
-        Hint(if(trial?.ended==false)"目测结果保存于本机，可随时清除。" else "普通对照只保留在当前页面。")
-        val options=VisibleSurface.entries.filter{device || it!=VisibleSurface.ISLAND}
-        options.chunked(2).forEach{group->
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                group.forEach{choice->Chip(choice.title,seen==choice,Modifier.weight(1f)){
-                    seen=if(seen==choice)null else choice
-                    trial?.takeUnless{it.ended}?.let{TrialStore.mark(ctx,it.started,seen);trial=TrialStore.read(ctx)}
-                    result=""
-                }}
+        if(trial?.ended!=false || trial?.phases?.isEmpty()==true){
+            Text("回到桌面后，看到了什么？",fontWeight=FontWeight.Medium)
+            Hint(if(trial?.ended==false)"目测结果保存于本机，可随时清除。" else "普通对照只保留在当前页面。")
+            val options=VisibleSurface.entries.filter{device || it!=VisibleSurface.ISLAND}
+            options.chunked(2).forEach{group->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    group.forEach{choice->Chip(choice.title,seen==choice,Modifier.weight(1f)){
+                        seen=if(seen==choice)null else choice
+                        trial?.takeUnless{it.ended}?.let{TrialStore.mark(ctx,it.started,seen);trial=TrialStore.read(ctx)}
+                        result=""
+                    }}
+                }
             }
+            seen?.let{Hint(snapshot.surfaceAdvice(it,enabled,device))}
         }
-        seen?.let{Hint(snapshot.surfaceAdvice(it,enabled,device))}
     }
     if(active && snapshot.actual==Presentation.NORMAL && snapshot.permitted && snapshot.structure==true){
         Chip("重新检测本堂"){
@@ -136,11 +197,11 @@ import kotlinx.coroutines.delay
             refresh++
         }
     }
-    if(active && activity!=null){
+    if(active && activity!=null && trial?.ended!=false){
         HorizontalDivider()
         Text("本堂实测",fontWeight=FontWeight.Bold)
-        Hint("自愿开启。离开前和返回时各记一次通知状态，不持续监控。只留最近一份，24 小时后失效。")
-        Chip(if(trial==null)"保存对照并回桌面" else "重新实测并替换记录"){
+        Hint("自愿开启，按上课、课间、复课和下课记录通知状态。仅存本机，24 小时后失效。")
+        Chip(if(trial==null)"保存对照并回桌面" else "重新实测并替换记录",true,Modifier.fillMaxWidth()){
             if(TrialStore.begin(ctx)){
                 departed=SystemClock.elapsedRealtime()
                 before=status
@@ -152,8 +213,12 @@ import kotlinx.coroutines.delay
         }
     }
     trial?.let{saved->
-        Hint(saved.summary())
-        if(saved.ended){
+        if(saved.phases.isEmpty())Hint(saved.summary())
+        else {
+            TrialTimeline(saved,device){trial=it}
+            Hint("实测仅在本机保留 24 小时。复制前可预览全部记录。")
+        }
+        if(saved.ended && saved.phases.isEmpty()){
             Hint("补记刚才实际看到的位置")
             VisibleSurface.entries.filter{device || it!=VisibleSurface.ISLAND}.chunked(2).forEach{group->
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){

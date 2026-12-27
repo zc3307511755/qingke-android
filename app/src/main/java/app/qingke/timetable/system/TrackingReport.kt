@@ -28,6 +28,17 @@ data class TrackingReport(
         else -> "普通通知 · 系统暂未提升这条通知，下拉仍可查看倒计时。"
     }
 
+    /** The OS promotion flag cannot identify an OriginOS display surface. */
+    fun originPath(enabled:Boolean):String=when{
+        !enabled || channelLevel==NotificationManager.IMPORTANCE_NONE -> "仅应用内和组件 · 课程通知已关闭"
+        actual==Presentation.IDLE -> "尚未追踪 · 上课后可开始本堂实测"
+        actual==Presentation.UNKNOWN -> "系统状态未知 · 请核对通知栏"
+        actual==Presentation.PROMOTED -> "Android 已提升 · 原子岛需目测确认"
+        !permitted -> "普通通知 · 实时通知权限未开放"
+        structure==false -> "普通通知 · 未满足系统样式要求"
+        else -> "普通通知 · 系统未提升"
+    }
+
     fun lines(enabled:Boolean):List<String>{
         val level=when(channelLevel){
             null -> "首次使用时创建"
@@ -49,7 +60,7 @@ data class TrackingReport(
             "通知结构 · $shape   提升请求 · ${if(requested)"已请求" else "未请求"}",
             "实际状态 · ${actual.label}"
         )+if(isVivoDevice(Build.BRAND,Build.MANUFACTURER))
-            listOf("OriginOS 原子岛 · 晴课未获专用场景授权。请以手机实际显示为准。") else emptyList()
+            listOf("OriginOS 原子岛 · 晴课未获专用场景授权。请以手机实际显示为准。",originPath(enabled)) else emptyList()
     }
 }
 

@@ -151,7 +151,7 @@ import kotlinx.coroutines.delay
     }
     b.paper?.let{PaperSheet(b,it)}
     if(move!=null)key(move){ChangeSheet(b,t,checkNotNull(move.lesson),move.target)}
-    if(b.details.isNotEmpty())LessonSheet(b,t)
+    if(b.details.isNotEmpty())key(t.id,b.details.map{it.key}){LessonSheet(b,t)}
     if(b.chooseWeek)WeekSheet(b,t,entries)
 }
 

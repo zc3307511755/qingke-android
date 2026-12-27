@@ -31,7 +31,8 @@ class MoveFlowTest {
         val t=Term(courses=listOf(original,other))
         try{
             runBlocking{store.update{Book(listOf(t))}}
-            ActivityScenario.launch(MainActivity::class.java).use{
+            ActivityScenario.launch<MainActivity>(android.content.Intent(ctx,MainActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)).use{
                 fun drag(){
                     val a=get(By.descStartsWith("临时实验")).visibleBounds
                     val b=get(By.descStartsWith("调课冲突")).visibleBounds
@@ -52,11 +53,22 @@ class MoveFlowTest {
                 tap("撤销")
                 get(By.descStartsWith("临时实验"))
                 assertEquals(t,actual())
-                get(By.descStartsWith("临时实验")).click()
+                device.waitForIdle(1200)
+                // At idle UiAutomation can still cache the pre-undo merged card.
+                if(android.os.Build.VERSION.SDK_INT>=34)runner.uiAutomation.clearCache()
+                // Wait for two distinct restored nodes, not the combined card whose
+                // accessibility label also starts with the first course's name.
+                val restoredOther=get(By.descStartsWith("调课冲突")).visibleBounds
+                val restored=get(By.descStartsWith("临时实验")).visibleBounds
+                assertTrue("未恢复原列 $restored / $restoredOther",restored.right<restoredOther.left)
+                device.click(restored.centerX(),restored.centerY())
+                get(By.text("临时实验"))
+                assertFalse(device.hasObject(By.text("同一时段 · 2 门课")))
                 tap("本次备注")
                 get(By.clazz(android.widget.EditText::class.java)).text="report160"
                 tap("保存")
                 get(By.textContains("仅本次  report160"))
+                assertTrue(actual().courses.single{it.id==other.id}.instanceNotes.isEmpty())
                 assertEquals(listOf("report160",""),actual().lessons().filter{it.course.id==original.id}.map{it.instanceNote})
             }
         }finally{runBlocking{store.update{before};ReminderReceiver.refresh(ctx)}}

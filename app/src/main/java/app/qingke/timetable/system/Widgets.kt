@@ -75,9 +75,12 @@ open class Widgets:AppWidgetProvider(){
                 val views=RemoteViews(c.packageName,R.layout.widget)
                 val mode=theme(c,id)
                 val scale=if(w*h>160000)1 else 2
-                val bitmap=render(term,weekly,w,h,mode==2,scale)
-                val night=if(mode==0)render(term,weekly,w,h,true,scale) else bitmap
-                val launch=openApp(c,id,if(term==null)2 else if(weekly)1 else 0,term?.id.orEmpty())
+                val local=java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(now),java.time.ZoneId.systemDefault())
+                val tracked=if(weekly)null else c.getSharedPreferences("alarms",0).getString("tracking",null)
+                val bitmap=render(term,weekly,w,h,mode==2,scale,local,tracked)
+                val night=if(mode==0)render(term,weekly,w,h,true,scale,local,tracked) else bitmap
+                val launch=openApp(c,id,if(term==null)2 else if(weekly)1 else 0,term?.id.orEmpty(),
+                    focusNow=!weekly && term!=null && term.id==book.active().id)
                 for(view in listOf(R.id.schedule,R.id.schedule_night)){
                     views.setImageViewBitmap(view,if(view==R.id.schedule)bitmap else night)
                     views.setContentDescription(view,term?.name ?: "重新绑定课表")
@@ -102,7 +105,7 @@ open class Widgets:AppWidgetProvider(){
             }
         }
         fun render(t:Term?,week:Boolean,width:Int,height:Int,dark:Boolean=false,scale:Int=2,
-                   local:java.time.LocalDateTime=java.time.LocalDateTime.now()):Bitmap {
+                   local:java.time.LocalDateTime=java.time.LocalDateTime.now(),tracked:String?=null):Bitmap {
             val bmp=Bitmap.createBitmap(width*scale,height*scale,Bitmap.Config.ARGB_8888)
             val c=Canvas(bmp)
             c.scale(scale.toFloat(),scale.toFloat())
@@ -130,9 +133,17 @@ open class Widgets:AppWidgetProvider(){
             if(t==null){label("课表已删除，请重新绑定",10f,30f,14f,width-20f);return bmp}
             val w=t.week(today)
             val rows=t.lessons().filter{if(week)t.week(it.date)==w else it.date==today}
+            val focus=if(week)null else t.moment(rows,today,minute,tracked)
+            val selected=focus?.takeIf{it.pinned}?.item
+            val simultaneous=focus?.active?.size?:0
             val desc=if(week && w in 1..t.weekCount)"第 $w 周" else today.pretty()
             fun heading(extra:Int=0){
-                val badge=if(extra>0)"另 $extra 堂" else "${rows.size} 堂"
+                val badge=when{
+                    simultaneous>1 && selected!=null -> "另有 ${simultaneous-1} 门"
+                    simultaneous>1 -> "撞课"
+                    extra>0 -> "另 $extra 堂"
+                    else -> "${rows.size} 堂"
+                }
                 paint.textSize=11f
                 paint.isFakeBoldText=true
                 val bw=paint.measureText(badge)+16f
@@ -164,12 +175,21 @@ open class Widgets:AppWidgetProvider(){
                     val limit=((height-37)/(if(week)31 else 37)).coerceAtLeast(1)
                     val index=rows.indexOfFirst{it.date>today || it.date==today && it.course.end(t)>minute}
                     val first=if(rows.size<=limit)0 else if(index<0)rows.size-limit else minOf(index,rows.size-limit)
-                    val shown=rows.drop(first).take(limit)
+                    if(limit==1 && simultaneous>1 && selected==null){
+                        heading()
+                        label("同时上课 $simultaneous 门",13f,60f,14f,width-26f,accent,true)
+                        if(width>=200)label("点击选择",width-66f,60f,11f,56f,muted)
+                        return bmp
+                    }
+                    val window=rows.drop(first).take(limit)
+                    val shown=if(selected!=null && simultaneous>1 && window.firstOrNull()!=selected){
+                        listOf(selected)+window.filterNot{it==selected}.take(limit-1)
+                    }else window
                     heading(rows.size-shown.size)
                     val step=((height-39f)/shown.size).coerceIn(26f,61f)
                     shown.forEachIndexed { i,row->
                         val r=row.course
-                        val current=row.ongoing(t,today,minute)
+                        val current=row.ongoing(t,today,minute) && (selected==null || row==selected)
                         val past=row.date<today || row.date==today && r.end(t)<=minute
                         val top=33f+i*step
                         val cy=top+step*.5f
@@ -194,7 +214,7 @@ open class Widgets:AppWidgetProvider(){
                         val right=when{
                             width<203->""
                             recess!=null && !twoLines -> timeText(recess.resume!!)+" 继续"
-                            twoLines && current -> if(recess!=null)"课间" else "上课中"
+                            twoLines && current -> if(recess!=null)"课间" else if(row==selected)"追踪中" else "上课中"
                             twoLines -> ""
                             else -> room
                         }

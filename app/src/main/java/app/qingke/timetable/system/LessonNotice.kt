@@ -35,9 +35,10 @@ class TrackAction:BroadcastReceiver(){
         val data=intent.data ?: return
         when(data.host){
             "unpin" -> LessonNotice.stop(context,data.lastPathSegment.orEmpty())
+            "swipe" -> LessonNotice.stop(context,data.lastPathSegment.orEmpty(),TrialEnd.DISMISSED)
             "dismiss" -> {
                 val key=data.lastPathSegment?:return
-                if(!key.startsWith("live:c-"))return
+                if(!key.startsWith("live:c-") && !key.startsWith("c-"))return
                 context.getSharedPreferences("alarms",0).edit {
                     putString("dismiss:$key",intent.getLongExtra("at",0).toString())
                 }
@@ -80,7 +81,8 @@ object LessonNotice{
     }
     fun standard(ctx:Context,t:Term,a:Alert,now:Long,end:Long,silent:Boolean=false):Notification{
         val l=requireNotNull(a.lesson)
-        return base(ctx).setSilent(silent).setContentTitle(a.title).setContentText(a.message)
+        return base(ctx).apply{if(!a.finish)setDeleteIntent(dismiss(ctx,a.key,a.millis()))}
+            .setSilent(silent).setContentTitle(a.title).setContentText(a.message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(description(t,l)))
             .setContentIntent(open(ctx,t,l)).setAutoCancel(true).setWhen(a.millis())
             .setTimeoutAfter(if(a.finish)(a.millis()+600000L-now).coerceAtLeast(1) else (end-now).coerceAtLeast(1)).build()
@@ -136,7 +138,7 @@ object LessonNotice{
     private fun redraw(ctx:Context){
         val app=ctx.applicationContext
         widgets.launch{runCatching{
-            if(Widgets.all(app).any{it.second==WidgetKind.NEXT}){
+            if(Widgets.all(app).any{it.second!=WidgetKind.WEEK}){
                 val store=Store.get(app)
                 store.load()
                 store.state.value?.let{Widgets.drawAll(app,it)}
@@ -144,9 +146,14 @@ object LessonNotice{
         }}
     }
 
-    @Synchronized fun stop(ctx:Context,token:String?=null){
+    @Synchronized fun stop(ctx:Context,token:String?=null,reason:TrialEnd=TrialEnd.STOPPED){
+        val now=System.currentTimeMillis()
         if(token!=null && token!=state(ctx).getString("token",null))return
         val hadTrack=state(ctx).contains(tracking)
+        state(ctx).getString("token",null)?.let{session->
+            val until=state(ctx).getLong("until",0)
+            TrialStore.finish(ctx,session,if(until>0 && now>=until)TrialEnd.FINISHED else reason,now)
+        }
         state(ctx).edit{
             remove(tracking);remove("token");remove("until");remove("promotable");remove("promotionRequested")
         }
@@ -215,13 +222,15 @@ object LessonNotice{
         val window=l.window(t)
         val unpin=PendingIntent.getBroadcast(ctx,0,Intent(ctx,TrackAction::class.java)
             .setData(uri("unpin",token)),flags)
+        val swipe=PendingIntent.getBroadcast(ctx,0,Intent(ctx,TrackAction::class.java)
+            .setData(uri("swipe",token)),flags)
         val line=listOfNotNull(display.phase,l.course.visibleRoom(t),l.course.timeRange(t)).filter{it.isNotBlank()}.joinToString(" · ")
         val builder=base(ctx).setContentTitle(l.course.name).setContentText(line)
             .setStyle(NotificationCompat.BigTextStyle().bigText(display.detail))
             .setWhen(window.end).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
             .setSubText("距下课").setTimeoutAfter((window.end-now).coerceAtLeast(1)).setOngoing(true)
             .setProgress(100,window.percent(now),false)
-            .setDeleteIntent(unpin).setContentIntent(open(ctx,t,l))
+            .setDeleteIntent(swipe).setContentIntent(open(ctx,t,l))
             .addAction(R.drawable.ic_notification,"停止追踪",unpin)
             .setSilent(true)
         val nm=manager(ctx)
@@ -238,6 +247,7 @@ object LessonNotice{
             request=runCatching{nm.notify(tag,id,candidate)}.isSuccess
         }
         if(!request)nm.notify(tag,id,builder.setRequestPromotedOngoing(false).build())
+        prefs.getString("token",null)?.takeIf{it!=token}?.let{TrialStore.finish(ctx,it,TrialEnd.SWITCHED,now)}
         prefs.edit{
             putString(tracking,l.trackingKey(t));putString("token",token);putLong("until",window.end)
             putBoolean("promotionRequested",request)
@@ -254,17 +264,29 @@ object LessonNotice{
         val key=prefs.getString(tracking,null)?:return
         val token=prefs.getString("token",null)?:return stop(ctx)
         val lesson=if(allowed)book.liveTarget(key,now) else null
-        if(lesson==null || now>=prefs.getLong("until",0L))return stop(ctx)
-        val note=runCatching{current(ctx)}.getOrElse{return}?:return stop(ctx)
         val t=book.active()
+        if(now>=prefs.getLong("until",0L))return stop(ctx,token,TrialEnd.FINISHED)
+        if(lesson==null){
+            val row=t.lessons().find{it.trackingKey(t)==key}
+            val reason=when{
+                !allowed -> TrialEnd.BLOCKED
+                !key.startsWith(t.id+"/") -> TrialEnd.TABLE
+                row!=null && row.date.toString() in book.prefs.muteDates -> TrialEnd.MUTED
+                row!=null || t.lessons().any{it.key==key.removePrefix(t.id+"/").substringBeforeLast('/')} -> TrialEnd.MOVED
+                else -> TrialEnd.CANCELLED
+            }
+            return stop(ctx,token,reason)
+        }
+        val note=runCatching{current(ctx)}.getOrElse{return}?:return stop(ctx,token,TrialEnd.UNKNOWN)
         val window=lesson.window(t)
         val display=display(t,lesson,now)
         if(note.`when`!=window.end || note.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()!=lesson.course.name ||
             note.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()!=display.detail ||
             note.extras.getInt(Notification.EXTRA_PROGRESS)!=window.percent(now) ||
             prefs.getBoolean("promotionRequested",false) && !supportsChip(ctx)){
-            runCatching{post(ctx,t,lesson,now,token,false,display)}.onFailure{stop(ctx)}
+            runCatching{post(ctx,t,lesson,now,token,false,display)}.onFailure{return stop(ctx,token,TrialEnd.UNKNOWN)}
         }else schedule(ctx,window,now,display)
+        TrialStore.record(ctx,token,t,lesson,now)
     }
 
     fun isProgress(intent:Intent)=intent.action==tick

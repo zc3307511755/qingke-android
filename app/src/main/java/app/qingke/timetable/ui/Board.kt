@@ -37,10 +37,10 @@ class Board(application:Application):AndroidViewModel(application) {
     class Undo(val text:String,val before:Book,val after:Book,val oldWeek:Int)
     var undo by mutableStateOf<Undo?>(null)
         private set
-    fun undoable(message:String,after:(Book)->Unit={back()},transform:(Book)->Book){
+    fun undoable(message:String,after:(Book)->Unit={back()},move:SingleMove?=null,transform:(Book)->Book){
         val before=data.value?:return
         val oldWeek=week
-        commit(after={result->
+        commit(move=move,after={result->
             after(result)
             if(result!=before){
                 val item=Undo(message,before,result,oldWeek)
@@ -52,7 +52,7 @@ class Board(application:Application):AndroidViewModel(application) {
             transform(it)
         }
     }
-    fun remove(message:String,after:(Book)->Unit={back()},transform:(Book)->Book)=undoable(message,after,transform)
+    fun remove(message:String,after:(Book)->Unit={back()},transform:(Book)->Book)=undoable(message,after,transform=transform)
     fun restore(item:Undo){
         if(undo!==item || busy)return
         commit("已撤销",after={
@@ -146,9 +146,12 @@ class Board(application:Application):AndroidViewModel(application) {
     var pending:Int? by mutableStateOf(null)
     var pendingTerm=""
     var pendingLesson=""
+    var pendingFocus=false
     fun route(){
         val tabId=pending?:return
         val lessonKey=pendingLesson
+        val focus=pendingFocus
+        pendingFocus=false
         pendingLesson=""
         pending=null
         paper=null
@@ -164,7 +167,13 @@ class Board(application:Application):AndroidViewModel(application) {
         val requested=book.terms.find {it.id==pendingTerm}
         pendingTerm=""
         goWeek(book.active(),book.active().week(today))
-        if(lessonKey.isNotEmpty() && requested?.id==book.active().id){
+        if(focus && requested!=null && requested.id==book.active().id){
+            // Resolve at tap time, even if the launcher still has yesterday's views.
+            val now=java.time.LocalDateTime.now()
+            val active=requested.inProgress(requested.lessons(),now.toLocalDate(),now.hour*60+now.minute)
+            val selected=active.find{app.qingke.timetable.system.LessonNotice.pinned(getApplication(),requested,it)}
+            details=if(selected==null)active else listOf(selected)
+        }else if(lessonKey.isNotEmpty() && requested?.id==book.active().id){
             val match=book.active().lessons().find{it.key==lessonKey}
             if(match!=null){
                 date=match.date
@@ -208,7 +217,7 @@ class Board(application:Application):AndroidViewModel(application) {
         data.value?.active()?.let { if(week==it.week(today))goWeek(it,it.week(now)) }
         today=now
     }
-    fun commit(message:String="",after:(Book)->Unit={back()},transform:(Book)->Book) {
+    fun commit(message:String="",after:(Book)->Unit={back()},move:SingleMove?=null,transform:(Book)->Book) {
         if(busy)return
         undo=null
         busy=true
@@ -216,7 +225,7 @@ class Board(application:Application):AndroidViewModel(application) {
             try {
                 val book=store.update(transform)
                 busy=false
-                app.qingke.timetable.system.ReminderReceiver.reload(getApplication<Application>())
+                ReminderReceiver.reload(getApplication<Application>(),move)
                 after(book)
                 if(message.isNotBlank())say(message)
             } catch(e:Exception) {

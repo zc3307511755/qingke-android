@@ -66,6 +66,16 @@ class OriginContractTest {
             })
         }
     }
+    @Test fun originStatusIsNotProofOfAnIsland(){
+        val ordinary=TrackingReport(Presentation.NORMAL,true,true,true,4)
+        assertTrue(ordinary.originPath(true).startsWith("普通通知"))
+        assertTrue(ordinary.originPath(false).contains("通知已关闭"))
+        val promoted=ordinary.copy(actual=Presentation.PROMOTED)
+        assertTrue(promoted.originPath(true).contains("目测确认"))
+        assertFalse(promoted.originPath(true).contains("已上岛"))
+        assertTrue(ordinary.copy(actual=Presentation.UNKNOWN).originPath(true).contains("未知"))
+    }
+
     @Test fun offlineRecessKeepsOneDeadlineAndEnds(){
         val t=Term(courses=listOf(Course(name="数学",room="A101",weeks=listOf(1))))
         val l=t.lessons().single()

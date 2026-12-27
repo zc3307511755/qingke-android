@@ -16,7 +16,7 @@ import java.time.LocalDate
 @Composable internal fun ApplyShift(b:Board,t:Term,next:Term,date:LocalDate,error:String?,conflicts:List<Lesson>){
     var confirm by remember { mutableStateOf(false) }
     fun save(){
-        b.undoable("已调整 · ${date.pretty()}",{b.home(next,next.week(date))}){
+        b.undoable("已调整 · ${date.pretty()}",{b.home(next,next.week(date))},move=SingleMove(t,next)){
             require(it.active()==t){"课表已变化，请重新操作"}
             it.withTerm(next)
         }

@@ -339,7 +339,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
                             Size(16.dp.toPx(),3.dp.toPx()),CornerRadius(1.5.dp.toPx()))
                     }
                 }
-                .semantics{contentDescription=group.joinToString("，"){it.course.name+" "+it.course.timeRange(t)+" "+it.course.room+if(it.instanceNote.isNotBlank())" 有本次备注" else ""}}
+                .semantics{contentDescription=group.joinToString("，"){it.course.name+" "+it.course.timeRange(t)+" "+it.course.visibleRoom(t)+if(it.instanceNote.isNotBlank())" 有本次备注" else ""}}
                 .clickable { b.details=group }.padding(horizontal=2.dp,vertical=2.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                 Text(titleText,fontWeight=FontWeight.Bold,fontSize=font.sp,lineHeight=(font+4).sp,textAlign=TextAlign.Center,color=paint.text,

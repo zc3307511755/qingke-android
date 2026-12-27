@@ -18,8 +18,8 @@ fun Context.exactOK()=Build.VERSION.SDK_INT<31 || getSystemService(AlarmManager:
 fun Context.notificationsOK()=NotificationManagerCompat.from(this).areNotificationsEnabled() &&
     getSystemService(NotificationManager::class.java).getNotificationChannel("lessons")?.importance!=NotificationManager.IMPORTANCE_NONE
 
-fun openApp(ctx:Context,id:Int,tab:Int=1,term:String=""):PendingIntent=PendingIntent.getActivity(ctx,id,
-    Intent(ctx,MainActivity::class.java).putExtra("tab",tab).putExtra("term",term).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+fun openApp(ctx:Context,id:Int,tab:Int=1,term:String="",focusNow:Boolean=false):PendingIntent=PendingIntent.getActivity(ctx,id,
+    Intent(ctx,MainActivity::class.java).putExtra("tab",tab).putExtra("term",term).putExtra("focusNow",focusNow).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
 class ReminderReceiver:BroadcastReceiver(){
@@ -30,7 +30,7 @@ class ReminderReceiver:BroadcastReceiver(){
         val result=goAsync()
         scope.launch {
             try {
-                if(intent.action==Intent.ACTION_BOOT_COMPLETED)LessonNotice.stop(context)
+                if(intent.action==Intent.ACTION_BOOT_COMPLETED)LessonNotice.stop(context,reason=TrialEnd.REBOOT)
                 TrialStore.read(context)
                 refresh(context,intent.getLongExtra("due",0L))
             }
@@ -40,8 +40,8 @@ class ReminderReceiver:BroadcastReceiver(){
     companion object {
         private val lock=Mutex()
         private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
-        fun reload(ctx:Context){scope.launch{refresh(ctx.applicationContext)}}
-        suspend fun refresh(ctx:Context,trigger:Long=0)=lock.withLock {
+        fun reload(ctx:Context,move:SingleMove?=null){scope.launch{refresh(ctx.applicationContext,move=move)}}
+        suspend fun refresh(ctx:Context,trigger:Long=0,move:SingleMove?=null)=lock.withLock {
             runCatching {
                 val book=Store.get(ctx).load()
                 val now=System.currentTimeMillis()
@@ -63,6 +63,8 @@ class ReminderReceiver:BroadcastReceiver(){
                 val old=nm.activeNotifications.filter{it.tag?.startsWith("live:")==true}.associateBy{it.tag}
                 val allowed=ctx.notificationsOK()
                 val table=book.active()
+                val local=LocalDateTime.ofInstant(Instant.ofEpochMilli(now),zone)
+                val extra=if(allowed)move?.catchUp(book,local) else null
                 LessonNotice.reconcile(ctx,Store.get(ctx).state.value?:book,allowed,now)
                 val wanted=if(allowed)live.mapTo(hashSetOf()){ "live:"+it.key } else emptySet()
                 // A posted, ordinary alert may outlive a subsequent edit or cancellation.
@@ -73,7 +75,7 @@ class ReminderReceiver:BroadcastReceiver(){
                     shown.forEach{n->
                         val row=recent[n.tag]
                         val lesson=row?.lesson
-                        if(!allowed || row==null || lesson==null || row.millis()!=n.notification.`when` ||
+                        if(!allowed || row==null || lesson==null || (row.millis()!=n.notification.`when` && (row.finish || row.starts?.isAfter(local)!=true)) ||
                             (!row.finish && (enabled || LessonNotice.pinned(ctx,table,lesson)))){
                             nm.cancel(n.tag,n.id)
                             return@forEach
@@ -81,24 +83,25 @@ class ReminderReceiver:BroadcastReceiver(){
                         val end=lesson.end(table).atZone(zone).toInstant().toEpochMilli()
                         if((!row.finish && now>=end) || (row.finish && now-row.millis()>=600000)){
                             nm.cancel(n.tag,n.id)
-                        }else if(row.message!=n.notification.extras.getString(Notification.EXTRA_TEXT)
+                        }else if(row.millis()!=n.notification.`when` || row.message!=n.notification.extras.getString(Notification.EXTRA_TEXT)
                             || row.title!=n.notification.extras.getString(Notification.EXTRA_TITLE)
                             || LessonNotice.description(table,lesson)!=n.notification.extras.getString(Notification.EXTRA_BIG_TEXT)){
                             // Only replace a still-visible alert. Never replay an already dismissed alert.
                             if(nm.activeNotifications.any{it.key==n.key}){
                                 runCatching{nm.notify(n.tag,n.id,LessonNotice.standard(ctx,table,row,now,end,silent=true))}
+                                    .onSuccess{storage.edit{putLong("posted:${row.key}",row.millis())}}
                                     .onFailure{nm.cancel(n.tag,n.id)}
                             }
                         }
                     }
                 }
                 old.forEach{(tag,n)->if(tag !in wanted)nm.cancel(tag,n.id)}
-                if((valid || live.isNotEmpty()) && allowed) {
+                if((valid || live.isNotEmpty() || extra!=null) && allowed) {
                     nm.createNotificationChannel(NotificationChannel("lessons","课前与日程提醒",NotificationManager.IMPORTANCE_HIGH))
                     live.forEach { alert->
                         val target=alert.starts!!.atZone(zone).toInstant().toEpochMilli()
                         val tag="live:"+alert.key
-                        if(storage.getString("dismiss:$tag",null)==target.toString())return@forEach
+                        if(storage.getString("dismiss:$tag",null)==target.toString() || storage.getString("dismiss:${alert.key}",null)==alert.millis().toString())return@forEach
                         val prior=old[tag]?.notification
                         if(prior?.`when`==target && prior.extras.getString(Notification.EXTRA_TITLE)==alert.title &&
                             prior.extras.getString(Notification.EXTRA_TEXT)==alert.message &&
@@ -118,7 +121,8 @@ class ReminderReceiver:BroadcastReceiver(){
                             .setSilent(!valid || alert.millis()<due).build()
                         runCatching{nm.notify(tag,key,countdown)}
                     }
-                    rows.filter { valid && (!enabled || it.event || it.finish) && it.millis() in due..now }.forEach { alert->
+                    val dueNow=rows.filter { valid && (!enabled || it.event || it.finish) && it.millis() in due..now }
+                    (dueNow+listOfNotNull(extra)).distinctBy{it.key}.forEach { alert->
                         val key=alert.key.hashCode()
                         if(alert.lesson!=null){
                             val end=alert.lesson.end(table).atZone(zone).toInstant().toEpochMilli()
@@ -126,6 +130,9 @@ class ReminderReceiver:BroadcastReceiver(){
                             if(!alert.finish && now>=end || alert.finish && now-alert.millis()>600000L)return@forEach
                             val posted="posted:${alert.key}"
                             if(storage.getLong(posted,0)==alert.millis())return@forEach
+                            if(alert.key==extra?.key && (storage.contains(posted) || storage.contains("dismiss:${alert.key}") ||
+                                storage.contains("dismiss:live:${alert.key}") ||
+                                shown.any{it.tag==alert.key} || Store.get(ctx).state.value?.active()!=table))return@forEach
                             val note=LessonNotice.standard(ctx,table,alert,now,end)
                             runCatching{nm.notify(alert.key,key,note)}.onSuccess{storage.edit{putLong(posted,alert.millis())}}
                             return@forEach

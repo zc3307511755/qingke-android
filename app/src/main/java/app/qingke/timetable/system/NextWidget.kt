@@ -114,7 +114,7 @@ class NextWidget:Widgets(){
             views.setViewVisibility(R.id.clock_timer,if(ticking)View.VISIBLE else View.GONE)
             views.setChronometerCountDown(R.id.clock_timer,true)
             views.setChronometer(R.id.clock_timer,SystemClock.elapsedRealtime()+((target?:now)-now),null,ticking)
-            views.setOnClickPendingIntent(R.id.clock_card,openApp(ctx,id,if(t==null)2 else 1,t?.id.orEmpty()))
+            views.setOnClickPendingIntent(R.id.clock_card,openApp(ctx,id,if(t==null)2 else 1,t?.id.orEmpty(),focusNow=!locked && moment?.active?.isNotEmpty()==true))
             return views to (refresh?:target)
         }
     }
