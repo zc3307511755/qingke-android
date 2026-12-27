@@ -1,24 +1,26 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:id="@+id/clock_card" android:background="@drawable/widget_mint" android:gravity="center_vertical"
-    android:orientation="vertical" android:paddingHorizontal="14dp" android:paddingVertical="6dp">
+    android:id="@+id/clock_card" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_mint" android:gravity="center_vertical" android:orientation="vertical"
+    android:paddingHorizontal="14dp" android:paddingVertical="5dp">
     <TextView android:id="@+id/clock_top" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:textColor="#595850" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"
-        android:layout_marginBottom="14dp" android:visibility="gone"/>
+        android:textColor="#62605B" android:textSize="12sp" android:maxLines="1" android:ellipsize="end"
+        android:layout_marginBottom="9dp" android:visibility="gone"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:id="@+id/clock_dot" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/clock_mark" android:textSize="12sp" android:layout_marginEnd="5dp" android:includeFontPadding="false"/>
         <TextView android:id="@+id/clock_label" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:textColor="#191918" android:textSize="13sp"
+            android:layout_height="wrap_content" android:textSize="12sp" android:includeFontPadding="false"
             android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:text="@string/app_name"/>
         <Chronometer android:id="@+id/clock_timer" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:fontFamily="monospace" android:textStyle="bold" android:textSize="18sp" android:textColor="#191918"/>
+            android:fontFamily="sans-serif-medium" android:textStyle="bold" android:includeFontPadding="false" android:textSize="18sp"/>
     </LinearLayout>
     <TextView android:id="@+id/clock_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:textStyle="bold" android:textSize="17sp" android:layout_marginTop="3dp" android:textColor="#151514"
+        android:textStyle="bold" android:textSize="17sp" android:layout_marginTop="1dp" android:includeFontPadding="false"
         android:maxLines="1" android:ellipsize="end"/>
     <TextView android:id="@+id/clock_detail" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:textSize="12sp" android:textColor="#595850" android:maxLines="1" android:ellipsize="end"/>
+        android:textSize="12sp" android:maxLines="1" android:includeFontPadding="false" android:ellipsize="end"/>
     <TextView android:id="@+id/clock_follow" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:textColor="#42413B" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"
-        android:layout_marginTop="14dp" android:visibility="gone"/>
+        android:textSize="13sp" android:maxLines="1" android:ellipsize="end"
+        android:layout_marginTop="10dp" android:visibility="gone"/>
 </LinearLayout>

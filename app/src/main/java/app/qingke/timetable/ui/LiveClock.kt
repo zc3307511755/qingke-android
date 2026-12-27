@@ -64,7 +64,9 @@ import app.qingke.timetable.system.*
 @Composable internal fun focusLesson(b:Board,t:Term,items:List<Lesson>):Lesson?{
     val key=trackedKey()
     val state=remember(t,items,b.today,b.minute,key){t.moment(items,b.today,b.minute,key)}
-    return state.item?.takeIf{it.date==b.today || items.none{row->row.date==b.today}}
+    var finishing by remember(state.justEnded,b.today,b.minute){mutableStateOf(state.justEnded)}
+    LaunchedEffect(finishing){if(finishing){delay(5000);finishing=false}}
+    return state.item?.takeUnless{finishing}
 }
 
 @Composable internal fun EndOfDay(b:Board,t:Term,rows:List<Lesson>){
@@ -93,6 +95,8 @@ import app.qingke.timetable.system.*
     val room=c.visibleRoom(t)
     val heading=when{
         conflict -> if(clock.active)"选择后同步进度" else "点开查看课程"
+        moment.segment?.resume!=null -> moment.segment.label
+        moment.segment!=null -> (if(pinned)"追踪中 · " else "")+moment.segment.label
         pinned -> "追踪中"
         clock.active -> "上课中"
         nextLabel!=null -> c.name
@@ -165,6 +169,7 @@ import app.qingke.timetable.system.*
                     fun fits(value:String)=measure.measure(value,style=textStyle,maxLines=1,softWrap=false).size.width<=constraints.maxWidth
                     val extended="$detail  ·  $remaining"
                     val label=when {
+                        moment.segment?.resume!=null -> moment.segment.label
                         moment.preview!=null -> moment.preview
                         nextLabel!=null -> heading
                         conflict -> detail
@@ -219,6 +224,7 @@ import app.qingke.timetable.system.*
             Seconds(clock.at,20.sp)
         }
         LinearProgressIndicator(progress={(1f-left.toFloat()/duration).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
+        if(clock.active)t.segment(course,b.minute)?.let{Hint(it.label+"  ·  "+timeText(course.end(t))+" 下课")}
         if(!clock.active)Hint("课前 $duration 分钟显示准备进度。开课后可追踪本次课程。")
         else if(mutedDay)Hint("今天已设为免打扰，仅在应用内显示进度。")
         else if(!allowed){

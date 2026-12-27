@@ -57,10 +57,18 @@ open class Widgets:AppWidgetProvider(){
                 if(kind==WidgetKind.NEXT){
                     val locked=options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY)==AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
                     val (next,target)=NextWidget.renderClock(c,id,term,locked,now,c.exactOK(),
-                        options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,120),book.prefs.advance)
+                        options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,120),book.prefs.advance,
+                        options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,260))
                     if(target!=null)at=minOf(at,target)
                     manager.updateAppWidget(id,next)
                     continue
+                }
+                if(term!=null){
+                    val zone=java.time.ZoneId.systemDefault()
+                    val local=java.time.Instant.ofEpochMilli(now).atZone(zone)
+                    term.todayRedraw(local.toLocalDate(),local.hour*60+local.minute)?.let{minute->
+                        at=minOf(at,local.toLocalDate().atStartOfDay().plusMinutes(minute.toLong()).atZone(zone).toInstant().toEpochMilli())
+                    }
                 }
                 val w=options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,300).coerceIn(130,650)
                 val h=options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,190).coerceIn(80,610)
@@ -93,29 +101,50 @@ open class Widgets:AppWidgetProvider(){
                 am.setWindow(AlarmManager.RTC,at,10*60*1000L,midnight)
             }
         }
-        fun render(t:Term?,week:Boolean,width:Int,height:Int,dark:Boolean=false,scale:Int=2):Bitmap {
+        fun render(t:Term?,week:Boolean,width:Int,height:Int,dark:Boolean=false,scale:Int=2,
+                   local:java.time.LocalDateTime=java.time.LocalDateTime.now()):Bitmap {
             val bmp=Bitmap.createBitmap(width*scale,height*scale,Bitmap.Config.ARGB_8888)
             val c=Canvas(bmp)
             c.scale(scale.toFloat(),scale.toFloat())
             val foreground=if(dark)Color.rgb(244,242,235) else Color.rgb(26,26,24)
             val muted=if(dark)Color.rgb(194,193,186) else Color.rgb(85,85,78)
             val paint=Paint(Paint.ANTI_ALIAS_FLAG)
-            val today=LocalDate.now()
+            val today=local.toLocalDate()
+            val minute=local.hour*60+local.minute
+            val accent=if(dark)Color.rgb(155,211,197) else Color.rgb(35,100,85)
+            val activeBg=if(dark)Color.rgb(48,67,59) else Color.rgb(222,237,228)
+            val faint=if(dark)Color.rgb(62,64,60) else Color.rgb(229,227,220)
             fun label(s:String,x:Float,y:Float,size:Float,limit:Float,color:Int=foreground,bold:Boolean=false){
                 paint.color=color;paint.textSize=size;paint.isFakeBoldText=bold
-                val n=paint.breakText(s,true,limit.coerceAtLeast(1f),null)
-                c.drawText(if(n<s.length)s.take((n-1).coerceAtLeast(0))+"…" else s,x,y,paint)
+                if(limit<=0)return
+                val text=android.text.TextUtils.ellipsize(s,android.text.TextPaint(paint),limit,android.text.TextUtils.TruncateAt.END)
+                c.drawText(text.toString(),x,y,paint)
             }
-            paint.color=if(dark)Color.rgb(32,33,31) else Color.rgb(248,247,243)
-            c.drawRoundRect(0f,0f,width.toFloat(),height.toFloat(),18f,18f,paint)
+            paint.color=if(dark)Color.rgb(32,33,32) else Color.rgb(249,248,244)
+            c.drawRoundRect(0f,0f,width.toFloat(),height.toFloat(),22f,22f,paint)
+            paint.style=Paint.Style.STROKE
+            paint.strokeWidth=.85f
+            paint.color=faint
+            c.drawRoundRect(.5f,.5f,width-.5f,height-.5f,22f,22f,paint)
+            paint.style=Paint.Style.FILL
             if(t==null){label("课表已删除，请重新绑定",10f,30f,14f,width-20f);return bmp}
             val w=t.week(today)
             val rows=t.lessons().filter{if(week)t.week(it.date)==w else it.date==today}
             val desc=if(week && w in 1..t.weekCount)"第 $w 周" else today.pretty()
             fun heading(extra:Int=0){
-                val title=if(extra==0)"$desc  ·  ${t.name}" else desc
-                label(title,12f,24f,14f,width-if(extra==0)22f else 72f,bold=true)
-                if(extra>0)label("+$extra 课",width-53f,23f,11f,50f,muted,true)
+                val badge=if(extra>0)"另 $extra 堂" else "${rows.size} 堂"
+                paint.textSize=11f
+                paint.isFakeBoldText=true
+                val bw=paint.measureText(badge)+16f
+                val title=when {
+                    width>245 -> "$desc   ·   ${t.name}"
+                    width<190 && !week -> "${today.monthValue}/${today.dayOfMonth}  ${dayName(today.dayOfWeek.value)}"
+                    else -> desc
+                }
+                label(title,14f,22f,13.5f,width-bw-30,foreground,true)
+                paint.color=activeBg
+                c.drawRoundRect(width-bw-11f,7f,width-11f,27f,10f,10f,paint)
+                label(badge,width-bw-3f,21f,11f,bw-14f,accent,true)
             }
             if(rows.isEmpty()){
                 heading()
@@ -132,20 +161,56 @@ open class Widgets:AppWidgetProvider(){
                     y(group.maxOf{it.course.end(t)})-y(group.first().course.start(t))<13
                 }
                 if(compact) {
-                    val limit=((height-32)/29).coerceAtLeast(1)
-                    val minute=java.time.LocalTime.now().toSecondOfDay()/60
+                    val limit=((height-37)/(if(week)31 else 37)).coerceAtLeast(1)
                     val index=rows.indexOfFirst{it.date>today || it.date==today && it.course.end(t)>minute}
                     val first=if(rows.size<=limit)0 else if(index<0)rows.size-limit else minOf(index,rows.size-limit)
                     val shown=rows.drop(first).take(limit)
                     heading(rows.size-shown.size)
+                    val step=((height-39f)/shown.size).coerceIn(26f,61f)
                     shown.forEachIndexed { i,row->
-                        val baseline=53f+i*29
                         val r=row.course
-                        val start=if(week)65f else 54f
+                        val current=row.ongoing(t,today,minute)
+                        val past=row.date<today || row.date==today && r.end(t)<=minute
+                        val top=33f+i*step
+                        val cy=top+step*.5f
+                        val twoLines=step>=43f
                         val time=if(week)weekdays[row.date.dayOfWeek.value-1]+" "+timeText(r.start(t)) else timeText(r.start(t))
-                        label(time,9f,baseline,11f,start-10,muted,true)
-                        label(if(width<200 || !t.style.showRoom)r.name else "${r.name}  ${r.room}",start,baseline,13f,width-start-7f,
-                            paintFor(r.color,t.style.palette,dark,t.style.paper.monochrome).text.toArgb(),true)
+                        val left=if(week)75f else 61f
+                        if(current){
+                            paint.color=activeBg
+                            c.drawRoundRect(7f,top,width-7f,top+step-2,11f,11f,paint)
+                        }else if(i>0 && !shown[i-1].ongoing(t,today,minute)){
+                            paint.color=faint;paint.strokeWidth=.7f
+                            c.drawLine(15f,top-1,width-15f,top-1,paint)
+                        }
+                        val recess=if(current)t.segment(r,minute)?.takeIf{it.resume!=null} else null
+                        val ink=if(current)accent else if(past)muted else foreground
+                        val base=cy+if(twoLines)-3f else 4f
+                        label(time,14f,base,11.5f,left-21f,ink,true)
+                        if(twoLines)label(timeText(r.end(t)),14f,cy+12f,10.5f,left-20f,muted)
+                        paint.color=if(current)accent else faint
+                        c.drawRoundRect(left-6f,cy-10,left-3.5f,cy+9,2f,2f,paint)
+                        val room=r.visibleRoom(t)
+                        val right=when{
+                            width<203->""
+                            recess!=null && !twoLines -> timeText(recess.resume!!)+" 继续"
+                            twoLines && current -> if(recess!=null)"课间" else "上课中"
+                            twoLines -> ""
+                            else -> room
+                        }
+                        paint.textSize=11f;paint.isFakeBoldText=true
+                        val reserved=if(right.isEmpty())0f else minOf(width*.32f,paint.measureText(right)+10f)
+                        label(r.name,left+3f,base,if(width>214)14f else 12.5f,width-left-18f-reserved,ink,true)
+                        if(twoLines){
+                            val subtitle=when{
+                                width<210 && recess!=null -> timeText(recess.resume!!)+" 继续"
+                                width<210 -> room.ifBlank{if(r.customStart>=0)"自定义" else r.periodText()}
+                                recess!=null -> listOf(timeText(recess.resume!!)+" 继续",room).filter{it.isNotBlank()}.joinToString(" · ")
+                                else -> room.ifBlank{if(r.customStart>=0)"自定义时段" else r.periodText()}
+                            }
+                            label(subtitle,left+3f,cy+12f,11f,width-left-19f,muted)
+                        }
+                        if(reserved>0)label(right,width-6f-reserved,cy+4f,11f,reserved-7f,ink,true)
                     }
                     return bmp
                 }
@@ -163,10 +228,10 @@ open class Widgets:AppWidgetProvider(){
                     val x=left+i*dx
                     val active=d==today.dayOfWeek.value
                     if(active){
-                        paint.color=if(dark)Color.rgb(82,82,78) else Color.rgb(224,222,214)
+                        paint.color=activeBg
                         c.drawRoundRect(x,29f,x+dx-2,46f,7f,7f,paint)
                     }
-                    label(if(dx>23)dayName(d) else weekdays[d-1],x+(dx-(if(dx>23)20 else 10))/2,41.5f,10f,dx-1,bold=active)
+                    label(if(dx>23)dayName(d) else weekdays[d-1],x+(dx-(if(dx>23)20 else 10))/2,41.5f,10f,dx-1,if(active)accent else muted,bold=active)
                     for(block in blocks[d].orEmpty()){
                         val group=block.map{it.course}
                         val r=group.first()
@@ -174,8 +239,14 @@ open class Widgets:AppWidgetProvider(){
                         val bottom=y(group.maxOf{it.end(t)})-1.5f
                         val available=bottom-top
                         val ink=paintFor(r.color,t.style.palette,dark,t.style.paper.monochrome)
-                        paint.color=ink.fill.toArgb()
-                        c.drawRoundRect(x,top,x+dx-2,bottom,5f,5f,paint)
+                        val nowBlock=active && block.any{it.ongoing(t,today,minute)}
+                        paint.color=if(nowBlock)activeBg else ink.fill.toArgb()
+                        c.drawRoundRect(x,top,x+dx-2,bottom,6f,6f,paint)
+                        if(nowBlock){
+                            paint.style=Paint.Style.STROKE;paint.strokeWidth=1.1f;paint.color=accent
+                            c.drawRoundRect(x+.55f,top+.55f,x+dx-2.55f,bottom-.55f,6f,6f,paint)
+                            paint.style=Paint.Style.FILL
+                        }
                         if(available<7f)continue
                         val font=minOf(11.5f,available-1,((dx-6)/4).coerceAtLeast(9.5f))
                         val step=font+2f
@@ -201,7 +272,7 @@ open class Widgets:AppWidgetProvider(){
                             val size=if(bold)font else font*.86f
                             paint.textSize=size; paint.isFakeBoldText=bold
                             val widthText=paint.measureText(text).coerceAtMost(dx-5)
-                            label(text,x+(dx-2-widthText)/2,(top+bottom)/2+(index-(lines.size-1)/2f)*step+size*.36f,size,dx-4,ink.text.toArgb(),bold)
+                            label(text,x+(dx-2-widthText)/2,(top+bottom)/2+(index-(lines.size-1)/2f)*step+size*.36f,size,dx-4,if(nowBlock)accent else ink.text.toArgb(),bold)
                         }
                         c.restore()
                     }

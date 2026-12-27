@@ -102,7 +102,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
                             Text(timeText(time),color=colors.onSurface,fontWeight=FontWeight.Bold)
                             Box(Modifier.padding(start=12.dp).size(4.dp,42.dp).background(palette.text,CircleShape))
                             Column(Modifier.weight(1f).padding(start=16.dp)){
-                                Text(c.name+(if(row.ongoing(t,b.today,b.minute))" · 上课中" else "")+(if(row.moved)" · 调课" else "")+(if(row.instanceNote.isNotBlank())" · 备注" else ""),color=colors.onSurface,fontSize=17.sp,fontWeight=FontWeight.Bold)
+                                Text(c.name+(if(row.ongoing(t,b.today,b.minute))" · "+(t.segment(c,b.minute)?.label?:"上课中") else "")+(if(row.moved)" · 调课" else "")+(if(row.instanceNote.isNotBlank())" · 备注" else ""),color=colors.onSurface,fontSize=17.sp,fontWeight=FontWeight.Bold)
                                 Text("至 ${timeText(c.end(t))}  ${c.visibleRoom(t)}  ${c.teacher}",color=muted,fontSize=13.sp)
                             }
                             Glyph(Mark.Right,tint=palette.text,size=18)
@@ -207,19 +207,21 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
             Hint("长按桌面空白处，从小组件中添加「晴课」的下一节课、今日课程或周课表。在此为每个组件选择课表，选择后立即生效。")
             Hint("下一节课组件会在上下课时切换。未允许精确闹钟时显示目标时刻，刷新可能延迟。")
             if(android.appwidget.AppWidgetManager.getInstance(ctx).isRequestPinAppWidgetSupported){
-                Chip("添加下一节课组件",true){
-                    val manager=android.appwidget.AppWidgetManager.getInstance(ctx)
-                    val provider=android.content.ComponentName(ctx,NextWidget::class.java)
-                    if(!runCatching{manager.requestPinAppWidget(provider,null,null)}.getOrDefault(false))b.say("请从桌面组件列表添加")
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
+                    for(option in listOf(WidgetKind.NEXT,WidgetKind.TODAY,WidgetKind.WEEK)){
+                        Chip("添加${option.title}组件",option==WidgetKind.NEXT){
+                            val manager=android.appwidget.AppWidgetManager.getInstance(ctx)
+                            val provider=android.content.ComponentName(ctx,option.provider)
+                            if(!runCatching{manager.requestPinAppWidget(provider,null,null)}.getOrDefault(false))b.say("请从桌面组件列表添加")
+                        }
+                    }
                 }
             }
             widgets.forEach{(id,kind)->
                 var bound by remember(id){mutableStateOf(Widgets.binding(ctx,id))}
                 Text("${kind.title} #$id")
-                if(kind!=WidgetKind.NEXT){
-                    var mode by remember(id){mutableIntStateOf(Widgets.theme(ctx,id))}
-                    Options(listOf("跟随系统","浅纸","深墨"),mode){mode=it;Widgets.setTheme(ctx,id,it)}
-                }
+                var mode by remember(id){mutableIntStateOf(Widgets.theme(ctx,id))}
+                Options(listOf("跟随系统","浅纸","深墨"),mode){mode=it;Widgets.setTheme(ctx,id,it)}
                 if(bound!=""&&book.terms.none{it.id==bound})Hint("绑定课表已删除，请重选。",true)
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
                     Chip("跟随当前",bound==""){Widgets.bind(ctx,id,"");bound=""}

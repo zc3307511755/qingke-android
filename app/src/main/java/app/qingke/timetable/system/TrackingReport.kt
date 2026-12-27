@@ -19,12 +19,12 @@ data class TrackingReport(
         !enabled || channelLevel==NotificationManager.IMPORTANCE_NONE -> "通知已关闭 · 请在系统通知设置中允许晴课和课程提醒。"
         actual==Presentation.IDLE -> "上课后点「追踪」，再回到桌面观察状态栏。"
         actual==Presentation.UNKNOWN -> "暂无法确认 · 请下拉查看通知，稍后点刷新。"
-        actual==Presentation.PROMOTED -> "系统已提升 · 回桌面查看倒计时，轻点胶囊可查看详情。"
+        actual==Presentation.PROMOTED -> "Android 已提升 · 请回桌面观察实际显示位置。"
         api<36 -> "普通通知 · 当前系统可下拉查看倒计时。"
         channelLevel==NotificationManager.IMPORTANCE_MIN -> "普通通知 · 请检查课程通知类别的重要程度。"
         !permitted -> "普通通知 · 实时通知未开放或已关闭，请检查系统设置。"
         structure==false -> "普通通知 · 系统未通过实时样式检查，请下拉查看。"
-        !requested -> "普通通知 · 可停止后重新追踪本堂课，再检查状态。"
+        !requested -> "普通通知 · 点「重新检测本堂」申请实时显示。"
         else -> "普通通知 · 系统暂未提升这条通知，下拉仍可查看倒计时。"
     }
 
@@ -56,6 +56,18 @@ data class TrackingReport(
 /** Local observations are explicit user reports, never inferred from Android flags. */
 enum class VisibleSurface(val title:String){
     ISLAND("原子岛"),CHIP("状态栏胶囊"),SHADE("仅通知栏"),NONE("没有看到")
+}
+
+/** What a person saw is independent of both Android ranking and OEM approval. */
+fun TrackingReport.surfaceAdvice(surface:VisibleSurface,enabled:Boolean,vivo:Boolean):String=when{
+    !enabled || channelLevel==NotificationManager.IMPORTANCE_NONE -> "请先允许晴课的课程通知。"
+    surface==VisibleSurface.ISLAND && vivo -> "已记录你看到原子岛。请核对能否展开，以及整堂下课后是否消失。"
+    surface==VisibleSurface.CHIP && vivo -> "已记录状态栏胶囊。可在系统设置搜索「原子岛」，查看原子通知支持的服务。"
+    surface==VisibleSurface.CHIP -> "轻点胶囊可查看课堂进度，整堂结束后应自动消失。"
+    actual==Presentation.PROMOTED && vivo -> "Android 已提升，本次未观察到原子岛。请核对系统支持的服务，反复申请权限无法开通厂商场景。"
+    surface==VisibleSurface.NONE -> "请先下拉通知栏，再检查课程通知类别和锁屏可见性。"
+    actual==Presentation.NORMAL -> "普通通知仍可显示倒计时。请检查实时通知设置。"
+    else -> "请核对课堂通知与锁屏显示设置。"
 }
 
 fun TrackingReport.observation(enabled:Boolean):String=when{

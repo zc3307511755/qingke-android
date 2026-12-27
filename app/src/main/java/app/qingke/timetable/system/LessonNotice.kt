@@ -18,6 +18,7 @@ import java.time.ZoneId
 
 class TrackAction:BroadcastReceiver(){
     override fun onReceive(context:Context,intent:Intent){
+        if(intent.action==TrialStore.EXPIRE){TrialStore.read(context);return}
         if(LessonNotice.isProgress(intent)){
             val pending=goAsync()
             CoroutineScope(Dispatchers.IO).launch{
@@ -77,12 +78,12 @@ object LessonNotice{
     private fun ensureChannel(ctx:Context){
         manager(ctx).createNotificationChannel(NotificationChannel(channel,"课前与日程提醒",NotificationManager.IMPORTANCE_HIGH))
     }
-    fun standard(ctx:Context,t:Term,a:Alert,now:Long,end:Long):Notification{
+    fun standard(ctx:Context,t:Term,a:Alert,now:Long,end:Long,silent:Boolean=false):Notification{
         val l=requireNotNull(a.lesson)
-        return base(ctx).setContentTitle(a.title).setContentText(a.message)
+        return base(ctx).setSilent(silent).setContentTitle(a.title).setContentText(a.message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(description(t,l)))
             .setContentIntent(open(ctx,t,l)).setAutoCancel(true).setWhen(a.millis())
-            .setTimeoutAfter(if(a.finish)600000L else (end-now).coerceAtLeast(1)).build()
+            .setTimeoutAfter(if(a.finish)(a.millis()+600000L-now).coerceAtLeast(1) else (end-now).coerceAtLeast(1)).build()
     }
     fun test(ctx:Context):Boolean=runCatching{
         if(!ctx.notificationsOK())return false
@@ -165,18 +166,38 @@ object LessonNotice{
         true
     }.getOrDefault(false)
 
-    private data class Display(val detail:String,val next:Long?)
+    /** Re-evaluate a live notification only after an explicit retry, never restore a dismissal. */
+    @Synchronized fun retry(ctx:Context):Boolean=runCatching{
+        val prefs=state(ctx)
+        val token=prefs.getString("token",null)?:return false
+        val key=prefs.getString(tracking,null)?:return false
+        val book=Store.get(ctx).state.value?:return false
+        val now=System.currentTimeMillis()
+        val l=book.liveTarget(key,now)?:return false
+        if(!ctx.notificationsOK() || !supportsChip(ctx) || current(ctx)==null ||
+            status(ctx).actual!=Presentation.NORMAL || now>=prefs.getLong("until",0))return false
+        val table=book.active()
+        post(ctx,table,l,now,token,true,display(table,l,now))
+        true
+    }.getOrDefault(false)
+
+    private data class Display(val detail:String,val next:Long?,val phase:String?)
     private fun display(t:Term,l:Lesson,now:Long):Display{
         val zone=ZoneId.systemDefault()
         val local=Instant.ofEpochMilli(now).atZone(zone)
         val moment=t.moment(t.lessons(),local.toLocalDate(),local.hour*60+local.minute,l.trackingKey(t))
         // Some promoted cards only render two lines. Put the destination before optional metadata.
-        val detail=if(moment.preview==null)description(t,l) else {
+        val phase=moment.segment?.label
+        val detail=if(phase!=null){
+            val room=l.course.visibleRoom(t)
+            listOf(phase, room, l.course.timeRange(t), if(l.moved)"已调课" else "")
+                .filter{it.isNotBlank()}.joinToString(" · ") + (moment.preview?.let{"\n$it"}?:"")
+        }else if(moment.preview==null)description(t,l) else {
             val current=listOf(l.course.timeRange(t),l.course.visibleRoom(t),if(l.moved)"已调课" else "")
             current.filter{it.isNotBlank()}.joinToString(" · ")+"\n"+moment.preview
         }
         val next=moment.nextChange?.let{l.date.atStartOfDay().plusMinutes(it.toLong()).atZone(zone).toInstant().toEpochMilli()}
-        return Display(detail,next)
+        return Display(detail,next,phase)
     }
 
     private fun schedule(ctx:Context,window:LessonWindow,now:Long,display:Display){
@@ -194,7 +215,7 @@ object LessonNotice{
         val window=l.window(t)
         val unpin=PendingIntent.getBroadcast(ctx,0,Intent(ctx,TrackAction::class.java)
             .setData(uri("unpin",token)),flags)
-        val line=listOf(l.course.visibleRoom(t),l.course.timeRange(t)).filter{it.isNotBlank()}.joinToString(" · ")
+        val line=listOfNotNull(display.phase,l.course.visibleRoom(t),l.course.timeRange(t)).filter{it.isNotBlank()}.joinToString(" · ")
         val builder=base(ctx).setContentTitle(l.course.name).setContentText(line)
             .setStyle(NotificationCompat.BigTextStyle().bigText(display.detail))
             .setWhen(window.end).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)

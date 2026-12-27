@@ -60,10 +60,14 @@ import kotlinx.coroutines.delay
 @Composable internal fun TrackingDiagnostics(enabled:Boolean,compact:Boolean=false,device:Boolean=isVivoDevice(Build.BRAND,Build.MANUFACTURER)){
     val ctx=LocalContext.current
     val activity=LocalActivity.current
+    var trial by remember{mutableStateOf(TrialStore.read(ctx))}
+    var copyPreview by remember{mutableStateOf<String?>(null)}
     var departed by remember{mutableLongStateOf(0L)}
     var before by remember{mutableStateOf("")}
     var comparison by remember{mutableStateOf("")}
     LifecycleResumeEffect(Unit){
+        TrialStore.returnToApp(ctx)
+        trial=TrialStore.read(ctx)
         if(departed!=0L){
             val seconds=(SystemClock.elapsedRealtime()-departed)/1000
             departed=0L
@@ -81,9 +85,9 @@ import kotlinx.coroutines.delay
     val snapshot=report(refresh)
     val active=snapshot.actual!=Presentation.IDLE
     val status=snapshot.observation(enabled)
-    LaunchedEffect(status){
+    LaunchedEffect(status,trial?.started){
         if(history.lastOrNull()!=status)history=(history+status).takeLast(6)
-        seen=null
+        seen=trial?.takeUnless{it.ended}?.seen
         result=""
     }
     if(!compact){
@@ -113,32 +117,84 @@ import kotlinx.coroutines.delay
         Hint("观察桌面或锁屏，再从最近任务返回晴课查看前后对照。")
         if(comparison.isNotBlank())Text(comparison,color=brand,fontSize=14.sp)
         Text("回到桌面后，看到了什么？",fontWeight=FontWeight.Medium)
-        Hint("可选填，仅保留在当前诊断页。返回时会重新读取系统状态。")
+        Hint(if(trial?.ended==false)"目测结果保存于本机，可随时清除。" else "普通对照只保留在当前页面。")
         val options=VisibleSurface.entries.filter{device || it!=VisibleSurface.ISLAND}
         options.chunked(2).forEach{group->
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 group.forEach{choice->Chip(choice.title,seen==choice,Modifier.weight(1f)){
                     seen=if(seen==choice)null else choice
+                    trial?.takeUnless{it.ended}?.let{TrialStore.mark(ctx,it.started,seen);trial=TrialStore.read(ctx)}
                     result=""
                 }}
             }
         }
-        if(seen==VisibleSurface.NONE || seen==VisibleSurface.SHADE){
-            Hint(if(device)"先检查晴课的通知类别和锁屏显示。若系统已提升但未见原子岛，可能受场景准入或系统版本限制。"
-                else "检查通知类别及锁屏显示。即使允许实时通知，系统也可能只显示普通通知。")
+        seen?.let{Hint(snapshot.surfaceAdvice(it,enabled,device))}
+    }
+    if(active && snapshot.actual==Presentation.NORMAL && snapshot.permitted && snapshot.structure==true){
+        Chip("重新检测本堂"){
+            result=if(LessonNotice.retry(ctx))"已重新申请，请以实际显示为准。" else "当前追踪已变化，请刷新状态。"
+            refresh++
+        }
+    }
+    if(active && activity!=null){
+        HorizontalDivider()
+        Text("本堂实测",fontWeight=FontWeight.Bold)
+        Hint("自愿开启。离开前和返回时各记一次通知状态，不持续监控。只留最近一份，24 小时后失效。")
+        Chip(if(trial==null)"保存对照并回桌面" else "重新实测并替换记录"){
+            if(TrialStore.begin(ctx)){
+                departed=SystemClock.elapsedRealtime()
+                before=status
+                seen=null
+                comparison=""
+                trial=TrialStore.read(ctx)
+                result=if(runCatching{activity.moveTaskToBack(true)}.getOrDefault(false))"" else "请手动回桌面后再返回。"
+            }else result="请在正在进行的课程中开始追踪。"
+        }
+    }
+    trial?.let{saved->
+        Hint(saved.summary())
+        if(saved.ended){
+            Hint("补记刚才实际看到的位置")
+            VisibleSurface.entries.filter{device || it!=VisibleSurface.ISLAND}.chunked(2).forEach{group->
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    group.forEach{surface->Chip(surface.title,saved.seen==surface,Modifier.weight(1f)){
+                        TrialStore.mark(ctx,saved.started,surface.takeUnless{it==saved.seen})
+                        trial=TrialStore.read(ctx)
+                    }}
+                }
+            }
+        }
+        Chip("清除实测记录"){
+            TrialStore.clear(ctx)
+            trial=null
+            seen=null
+            comparison=""
+            result="已清除本机实测记录"
         }
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        Chip("刷新状态",modifier=Modifier.weight(1f)){refresh++;result=""}
+        Chip("刷新状态",modifier=Modifier.weight(1f)){trial=TrialStore.read(ctx);refresh++;result=""}
         Chip("复制诊断",modifier=Modifier.weight(1f)){
             val fresh=LessonNotice.status(ctx)
             val granted=ctx.notificationsOK()
             val observation=seen.takeIf{fresh.observation(granted)==status}
-            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(
-                ClipData.newPlainText("晴课实时通知",listOf(fresh.summary(granted,history,observation),comparison).filter{it.isNotBlank()}.joinToString("\n")))
+            val saved=TrialStore.read(ctx)
+            trial=saved
+            val current=fresh.summary(granted,history,observation)
+            copyPreview=listOfNotNull(if(saved?.ended==false)current.substringBeforeLast("\n用户目测") else current,
+                comparison.takeIf{saved==null},saved?.summary()).filter{it.isNotBlank()}.joinToString("\n")
             refresh++
-            result="已复制机型、系统构建和通知状态，不含课程、教室与备注。"
         }
+    }
+    copyPreview?.let{body->
+        AlertDialog(onDismissRequest={copyPreview=null},title={Text("复制前预览")},
+            text={Column(Modifier.verticalScroll(rememberScrollState())){Text(body)}},
+            confirmButton={TextButton(onClick={
+                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("晴课实时通知",body))
+                copyPreview=null
+                result="已复制诊断，不含课程、教室与备注。"
+            }){Text("确认复制")}},
+            dismissButton={TextButton(onClick={copyPreview=null}){Text("取消")}})
     }
     if(result.isNotBlank())Hint(result)
     Chip(if(details)"收起技术信息" else "展开技术信息",details){details=!details}
@@ -150,11 +206,18 @@ import kotlinx.coroutines.delay
         Hint("省电模式 · "+(if(power.isPowerSaveMode)"已开启" else "未开启")+
             "    后台限制 · "+(if(Build.VERSION.SDK_INT>=28 && apps.isBackgroundRestricted)"受限" else "未检测到"))
     }
-    val promotion=enabled && Build.VERSION.SDK_INT>=36
-    Chip(if(promotion)"实时通知设置" else "应用通知设置"){
+    val channel=snapshot.channelLevel==android.app.NotificationManager.IMPORTANCE_NONE ||
+        snapshot.channelLevel==android.app.NotificationManager.IMPORTANCE_MIN || seen==VisibleSurface.NONE
+    val promotion=!channel && enabled && Build.VERSION.SDK_INT>=36
+    Chip(if(channel)"课程通知设置" else if(promotion)"实时通知设置" else "应用通知设置"){
         val general=Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,ctx.packageName)
-        val intent=if(promotion)Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-            .putExtra(Settings.EXTRA_APP_PACKAGE,ctx.packageName) else general
+        val intent=when{
+            channel -> Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE,ctx.packageName).putExtra(Settings.EXTRA_CHANNEL_ID,"lessons")
+            promotion -> Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE,ctx.packageName)
+            else -> general
+        }
         runCatching{ctx.startActivity(intent)}.onFailure{
             result="系统未提供独立入口，请在应用通知设置中查看。"
             runCatching{ctx.startActivity(general)}

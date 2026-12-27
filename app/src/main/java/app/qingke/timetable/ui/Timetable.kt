@@ -212,7 +212,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
                 val focus=focusLesson(b,t,entries)
                 if(focus==null)EndOfDay(b,t,rows)
                 focus?.let{
-                    Box(Modifier.padding(horizontal=3.dp).padding(top=9.dp)){FocusRow(b,t,it,rows)}
+                    Box(Modifier.padding(horizontal=3.dp).padding(top=9.dp)){FocusRow(b,t,it,entries)}
                 }
             }else if(current in 1..t.weekCount){
                 Row(Modifier.fillMaxWidth().padding(top=9.dp).clip(RoundedCornerShape(18.dp))

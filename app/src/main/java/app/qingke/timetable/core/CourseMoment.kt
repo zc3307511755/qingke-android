@@ -7,6 +7,29 @@ const val SHORT_BREAK = 30
 
 fun Course.visibleRoom(t:Term) = if(t.style.showRoom) room.trim() else ""
 
+/** A recess belongs to a single scheduled course. Never split an explicit time range. */
+data class LessonSegment(val number:Int,val resume:Int?,val longBreak:Boolean,val nextBoundary:Int?) {
+    val label get()=when {
+        resume==null -> "第 ${number} 节"
+        longBreak -> "${timeText(resume)} 继续上课"
+        else -> "课间休息 · ${timeText(resume)} 继续"
+    }
+}
+
+fun Term.segment(c:Course,minute:Int):LessonSegment? {
+    if(c.customStart>=0 || c.customEnd>=0 || c.first>=c.last || c.first<1 || c.last>periods.size) return null
+    if(minute !in c.start(this) until c.end(this))return null
+    for(i in c.first..c.last){
+        val slot=periods[i-1]
+        if(minute<slot.end)return LessonSegment(i,null,false,slot.end.takeIf{i<c.last})
+        if(i<c.last){
+            val resume=periods[i].start
+            if(minute<resume)return LessonSegment(i,resume,resume-slot.end>SHORT_BREAK,resume)
+        }
+    }
+    return null
+}
+
 enum class PhaseOfDay { ACTIVE, BREAK, REST, BEFORE, LATER, EMPTY }
 
 /** A single snapshot used by the timetable, agenda, notification and launcher.
@@ -22,7 +45,8 @@ data class CourseMoment(
     val place:String?,
     val nextChange:Int?,
     val justEnded:Boolean,
-    val following:List<Lesson>
+    val following:List<Lesson>,
+    val segment:LessonSegment?=null
 ){
     val conflict get()=choices.size>1 && !pinned
     val resting get()=phase==PhaseOfDay.REST
@@ -33,6 +57,13 @@ private fun Term.atEarliestTime(rows:List<Lesson>):List<Lesson>{
     val first=rows.firstOrNull()?:return emptyList()
     return rows.takeWhile{it.date==first.date && it.course.start(this)==first.course.start(this)}
 }
+
+/** The Today list also rolls over when no countdown widget or reminder is enabled. */
+fun Term.todayRedraw(day:LocalDate,minute:Int):Int? = lessons().asSequence()
+    .filter{it.date==day}.flatMap { row ->
+        val c=row.course
+        sequenceOf(c.start(this),c.end(this),segment(c,minute)?.nextBoundary)
+    }.filterNotNull().filter{it>minute}.minOrNull()
 
 fun Term.moment(rows:List<Lesson>,day:LocalDate,minute:Int,tracked:String?,lead:Int=20):CourseMoment {
     val today=rows.filter{it.date==day}
@@ -84,12 +115,14 @@ fun Term.moment(rows:List<Lesson>,day:LocalDate,minute:Int,tracked:String?,lead:
         }
         else -> null
     }
+    val segment=if(focus!=null && (selected!=null || active.size==1))segment(focus.course,minute) else null
     val refresh=buildList {
+        segment?.nextBoundary?.let{add(it)}
         active.forEach{add(it.course.end(this@moment))}
         upcoming.firstOrNull()?.takeIf{it.date==day}?.let{add(it.course.start(this@moment))}
         if(near)add(end-PREVIEW_MINUTES)
         if(phase==PhaseOfDay.REST)add(start-lead)
     }.filter{it>minute}.minOrNull()
     return CourseMoment(focus,active,choices,phase,selected!=null,preview,place,refresh,
-        active.isEmpty() && lastEnd==minute && focus?.date!=day,following)
+        active.isEmpty() && lastEnd==minute && focus?.date!=day,following,segment)
 }

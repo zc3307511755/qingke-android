@@ -31,6 +31,7 @@ class ReminderReceiver:BroadcastReceiver(){
         scope.launch {
             try {
                 if(intent.action==Intent.ACTION_BOOT_COMPLETED)LessonNotice.stop(context)
+                TrialStore.read(context)
                 refresh(context,intent.getLongExtra("due",0L))
             }
             finally {result.finish()}
@@ -71,10 +72,24 @@ class ReminderReceiver:BroadcastReceiver(){
                         .filter{it.millis()<=now}.associateBy{it.key}
                     shown.forEach{n->
                         val row=recent[n.tag]
-                        if(!allowed || row==null || (!row.finish && (enabled || row.lesson?.let{LessonNotice.pinned(ctx,table,it)}==true)) || row.message!=n.notification.extras.getString(Notification.EXTRA_TEXT)
+                        val lesson=row?.lesson
+                        if(!allowed || row==null || lesson==null || row.millis()!=n.notification.`when` ||
+                            (!row.finish && (enabled || LessonNotice.pinned(ctx,table,lesson)))){
+                            nm.cancel(n.tag,n.id)
+                            return@forEach
+                        }
+                        val end=lesson.end(table).atZone(zone).toInstant().toEpochMilli()
+                        if((!row.finish && now>=end) || (row.finish && now-row.millis()>=600000)){
+                            nm.cancel(n.tag,n.id)
+                        }else if(row.message!=n.notification.extras.getString(Notification.EXTRA_TEXT)
                             || row.title!=n.notification.extras.getString(Notification.EXTRA_TITLE)
-                            || row.lesson?.let{LessonNotice.description(table,it)}!=n.notification.extras.getString(Notification.EXTRA_BIG_TEXT)
-                            || row.millis()!=n.notification.`when`)nm.cancel(n.tag,n.id)
+                            || LessonNotice.description(table,lesson)!=n.notification.extras.getString(Notification.EXTRA_BIG_TEXT)){
+                            // Only replace a still-visible alert. Never replay an already dismissed alert.
+                            if(nm.activeNotifications.any{it.key==n.key}){
+                                runCatching{nm.notify(n.tag,n.id,LessonNotice.standard(ctx,table,row,now,end,silent=true))}
+                                    .onFailure{nm.cancel(n.tag,n.id)}
+                            }
+                        }
                     }
                 }
                 old.forEach{(tag,n)->if(tag !in wanted)nm.cancel(tag,n.id)}

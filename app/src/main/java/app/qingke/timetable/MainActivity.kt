@@ -20,6 +20,7 @@ class MainActivity:ComponentActivity() {
     }
     override fun onResume(){
         super.onResume()
+        app.qingke.timetable.system.TrialStore.returnToApp(this)
         board.updates.resume()
         board.dayChanged(java.time.LocalDate.now())
         app.qingke.timetable.system.ReminderReceiver.reload(this)

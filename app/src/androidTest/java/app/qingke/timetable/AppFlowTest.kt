@@ -16,6 +16,12 @@ class AppFlowTest {
     private val device=UiDevice.getInstance(runner)
     private val store=Store.get(runner.targetContext)
     private fun book()=runBlocking { store.load() }
+    // The launcher animation consumes taps until it fades. Exercise the editor
+    // and importer through an explicit activity intent without that overlay.
+    private fun launchEditorHost()=ActivityScenario.launch<MainActivity>(
+        android.content.Intent(runner.targetContext,MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
     private fun await(condition:()->Boolean) {
         repeat(80){ if(condition())return; Thread.sleep(100) }
         assertTrue("等待状态超时",condition())
@@ -29,7 +35,7 @@ class AppFlowTest {
     private fun click(text:String)=click(By.text(text))
     private fun input(index:Int,value:String) {
         val fields=device.wait(Until.findObjects(By.clazz(EditText::class.java)),6000)
-        fields[index].text=value
+        checkNotNull(fields) { "未显示编辑器输入框" }[index].text=value
         Thread.sleep(400)
         assertEquals(value,device.findObjects(By.clazz(EditText::class.java))[index].text)
         device.waitForIdle(450)
@@ -42,7 +48,7 @@ class AppFlowTest {
         val other=Term(name="隔离表").example()
         runBlocking { store.update { Book(listOf(base,other)) } }
         try {
-            ActivityScenario.launch(MainActivity::class.java).use {
+            launchEditorHost().use {
                 click(By.desc("添加课程"))
                 input(0,"高数")
                 input(1,"A101")
@@ -68,7 +74,7 @@ class AppFlowTest {
                 click("保存")
                 await { book().active().courses.single().room=="B505" }
             }
-            ActivityScenario.launch(MainActivity::class.java).use {
+            launchEditorHost().use {
                 click(By.textStartsWith("第 "))
                 click("3")
                 click("高数")
@@ -91,7 +97,7 @@ class AppFlowTest {
         val base=Term(name="粘贴验证",weekCount=4)
         runBlocking { store.update { Book(listOf(base)) } }
         try {
-            ActivityScenario.launch(MainActivity::class.java).use {
+            launchEditorHost().use {
                 click(By.desc("导入课程"))
                 click("粘贴表格")
                 input(0,"课程,星期,节次,周次\n物理,一,1-2,\n测绘,三,3-4,2")
@@ -126,7 +132,7 @@ class AppFlowTest {
         val first=Book(listOf(t,other))
         runBlocking{store.update{first}}
         try {
-            ActivityScenario.launch(MainActivity::class.java).use{
+            launchEditorHost().use{
                 click(By.desc("自定义背景"))
                 click("晴海")
                 click("预览")
@@ -139,7 +145,7 @@ class AppFlowTest {
                 await{book().active().style.paper.preset==PINE}
                 assertEquals(other,book().terms[1])
             }
-            ActivityScenario.launch(MainActivity::class.java).use{
+            launchEditorHost().use{
                 assertEquals(PINE,book().active().style.paper.preset)
                 click("我的")
                 click("自定义背景")
@@ -161,7 +167,7 @@ class AppFlowTest {
         val hidden=base.copy(style=base.style.copy(sat=2),courses=listOf(math),shifts=listOf(move))
         runBlocking{store.update{Book(listOf(hidden))}}
         try {
-            ActivityScenario.launch(MainActivity::class.java).use {
+            launchEditorHost().use {
                 click(By.textStartsWith("第 "))
                 click("3")
                 click("展开")

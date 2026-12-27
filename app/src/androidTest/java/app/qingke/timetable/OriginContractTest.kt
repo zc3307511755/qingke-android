@@ -23,6 +23,8 @@ class OriginContractTest {
         val click=LessonNotice.open(ctx,t,l)
         val end=timeText(l.course.end(t))
         val short="$end 下课"
+        val minute=java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalTime().toSecondOfDay()/60
+        val phase=t.segment(l.course,minute)?.label
         return Bundle().apply{
             putInt(prefix+"operation",if(update)1 else 0)
             putInt(prefix+"template",2)
@@ -32,7 +34,7 @@ class OriginContractTest {
             putParcelable(prefix+"clickResp",click)
             putBundle(prefix+"baseInfos",Bundle().apply{
                 putCharSequence(prefix+"baseInfos.title",l.course.name)
-                putCharSequence(prefix+"baseInfos.content",listOf(l.course.visibleRoom(t),l.course.timeRange(t)).filter{it.isNotBlank()}.joinToString(" · "))
+                putCharSequence(prefix+"baseInfos.content",listOfNotNull(phase,l.course.visibleRoom(t),l.course.timeRange(t)).filter{it.isNotBlank()}.joinToString(" · "))
             })
             putBundle(prefix+"infos",Bundle().apply{
                 putParcelableArrayList(prefix+"infos.nodeIcon",arrayListOf(icon,icon))
@@ -64,6 +66,24 @@ class OriginContractTest {
             })
         }
     }
+    @Test fun offlineRecessKeepsOneDeadlineAndEnds(){
+        val t=Term(courses=listOf(Course(name="数学",room="A101",weeks=listOf(1))))
+        val l=t.lessons().single()
+        val w=l.window(t)
+        val pause=draft(t,l,w.start+45*60000L,true)
+        val resumed=draft(t,l,w.start+50*60000L,true)
+        assertTrue(pause.getBundle(prefix+"baseInfos")!!.getCharSequence(prefix+"baseInfos.content").toString().contains("09:00 继续"))
+        for(data in listOf(pause,resumed)){
+            assertEquals("09:45 下课",data.getBundle(prefix+"capsule")!!.getString(prefix+"capsule.content"))
+            assertFalse(data.containsKey(prefix+"scene"))
+            assertFalse(data.getBoolean(prefix+"sound"))
+        }
+        val end=Bundle().apply{putInt(prefix+"operation",2);putBoolean(prefix+"showNotify",false)}
+        assertEquals(2,end.getInt(prefix+"operation"))
+        assertFalse(end.containsKey(prefix+"scene"))
+        assertFalse(end.getBoolean(prefix+"showNotify"))
+    }
+
     @Test fun islandAndFlipFallbackStayInSync(){
         assertTrue(isVivoDevice("iQOO","vivo"))
         assertTrue(isVivoDevice("vivo","VIVO"))

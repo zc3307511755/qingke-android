@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">晴课</string>
-    <string name="changes_current">• 追踪中的课程与下一节课组件同步，重叠时可切换。\n• 下课前预告下一堂，短课间突出教室，长空档显示开课时间。\n• 课程详情可查实时通知，vivo／iQOO 可对照记录实际显示。专用原子岛场景尚未获批。</string>
+    <string name="changes_current">• 连堂课统一倒计时，课间提示何时继续。临时换教室时，保留的课前通知静默更新。\n• 今日、周课表与下一节课组件焕新，课表支持跨周提示。\n• 本堂实测支持本机保存、复查与清除。vivo／iQOO 专用原子岛场景尚未获批。</string>
     <color name="icon_bg">#F8F7F3</color>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowNoTitle">true</item>
@@ -11,4 +11,5 @@
         <item name="android:navigationBarColor">#F8F7F3</item>
     </style>
     <color name="launch_paper">#F8F7F3</color>
+    <string name="clock_mark" translatable="false">●</string>
 </resources>
