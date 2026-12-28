@@ -259,9 +259,12 @@ import androidx.compose.ui.platform.LocalWindowInfo
     val grid=brand.copy(alpha=.078f)
     val todayFill=colors.primaryContainer.copy(alpha=.09f)
     val isToday=date==b.today
+    val showNow=isToday && t.style.nowLine && b.minute in axis.start until axis.end
     var selection by remember(date,axis) {mutableStateOf<Course?>(null)}
     val blocks=remember(t,items){t.timeBlocks(items)}
     Box(Modifier.fillMaxSize().onGloballyPositioned{drag.columns[date]=it}.drawGrid(axis,grid,t.style.line,if(isToday)todayFill else Color.Transparent)
+        // An accessible full-size overlay hides every lesson below it from TalkBack.
+        .then(if(showNow)Modifier.semantics{contentDescription="当前时间 ${timeText(b.minute)}"} else Modifier)
         .pointerInput(drag,date,items,axis) {
             var anchor=0f
             detectDragGesturesAfterLongPress(onDragStart={
@@ -362,10 +365,10 @@ import androidx.compose.ui.platform.LocalWindowInfo
             Box(Modifier.offset(y=axis.y(start).dp).height(axis.span(start,target.end(t)).dp).fillMaxWidth().padding(1.dp)
                 .background(brand.copy(alpha=.2f),shape).border(2.dp,brand,shape))
         }
-        if(isToday && t.style.nowLine && b.minute in axis.start until axis.end){
+        if(showNow){
             val tint=if(t.style.paper.monochrome)brand else if(LocalDim.current)Color(0xFFFFB798) else Color(0xFFC14B35)
             val onCard=(items+hints).any{b.minute in it.course.start(t) until it.course.end(t)}
-            Canvas(Modifier.fillMaxSize().semantics{contentDescription="当前时间 ${timeText(b.minute)}"}){
+            Canvas(Modifier.fillMaxSize()){
                 val y=axis.y(b.minute).dp.toPx()
                 if(onCard){
                     drawCircle(tint,3.dp.toPx(),Offset(size.width-3.dp.toPx(),y))

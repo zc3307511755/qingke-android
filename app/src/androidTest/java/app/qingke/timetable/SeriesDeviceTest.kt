@@ -92,13 +92,23 @@ class SeriesDeviceTest{
             Course(name="体育",weekday=5,first=3,last=4,room="操场",color=4)
         ))
         val id=19008
+        val review=if(InstrumentationRegistry.getArguments().getString("capture")=="yes"){
+            Bitmap.createBitmap(720,624,Bitmap.Config.ARGB_8888)
+        }else null
+        val sheet=review?.let{Canvas(it).apply{drawColor(0xffd6ded9.toInt())}}
         try{
             for(dark in listOf(false,true)){
                 val mode=if(dark)"ink" else "paper"
+                val left=if(dark)369 else 15
+                fun include(b:Bitmap,y:Int,h:Int){
+                    sheet?.drawBitmap(b,null,android.graphics.Rect(left,y,left+336,y+h),
+                        android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                }
                 ctx.getSharedPreferences("widgets",0).edit().putInt("theme:$id",if(dark)2 else 1).commit()
                 for(weekly in listOf(false,true)){
                     val b=Widgets.render(term,weekly,340,if(weekly)255 else 183,dark,3,at)
                     save((if(weekly)"week-" else "today-")+mode,b)
+                    if(weekly)include(b,355,252) else include(b,160,181)
                     val small=Widgets.render(term,weekly,150,90,dark,2,at)
                     assertTrue(small.width==300)
                     save((if(weekly)"week-mini-" else "today-mini-")+mode,small)
@@ -118,9 +128,11 @@ class SeriesDeviceTest{
                         val b=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
                         view.draw(Canvas(b))
                         save("next-$width-$mode",b)
+                        if(width==270)include(b,17,129)
                     }
                 }
             }
+            review?.let{save("review-both",it)}
         }finally{ctx.getSharedPreferences("widgets",0).edit().remove("theme:$id").apply()}
     }
 }
